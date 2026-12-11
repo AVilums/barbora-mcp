@@ -1,18 +1,21 @@
 use crate::{
     barbora::{Barbora, Error, Product},
     cart::Cart,
-    tools::{Recent, Search, Tools, results},
+    input::{Frequency, Recent, SaveCart, Search},
+    tools::Tools,
 };
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
 };
+
+type ApiResult<T> = Result<Json<T>, Error>;
 
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
@@ -29,21 +32,21 @@ impl IntoResponse for Error {
 async fn search(
     State(barbora): State<Barbora>,
     Query(input): Query<Search>,
-) -> Result<Json<Vec<Product>>, Error> {
-    results(&barbora, input, 60).await.map(Json)
+) -> ApiResult<Vec<Product>> {
+    barbora
+        .search(&input.q, input.limit.unwrap_or(60))
+        .await
+        .map(Json)
 }
 
-async fn product(
-    State(barbora): State<Barbora>,
-    Path(id): Path<String>,
-) -> Result<Json<Product>, Error> {
+async fn product(State(barbora): State<Barbora>, Path(id): Path<String>) -> ApiResult<Product> {
     barbora.product(&id).await.map(Json)
 }
 
 async fn cart(
     State(barbora): State<Barbora>,
     Json(input): Json<Cart>,
-) -> Result<Json<serde_json::Value>, Error> {
+) -> ApiResult<serde_json::Value> {
     barbora.cart(input).await.map(Json)
 }
 
@@ -63,75 +66,68 @@ pub fn router(barbora: Barbora) -> Result<Router, Box<dyn std::error::Error>> {
         .route_service("/mcp", service)
         .route("/api/products", get(search))
         .route("/api/products/{id}", get(product))
-        .route("/api/cart", post(cart))
-        .route(
-            "/api/cart/save",
-            post(
-                |State(b): State<Barbora>, Json(input): Json<crate::tools::SaveCart>| async move {
-                    b.account()?.save(&input.name).await.map(Json)
-                },
-            ),
-        )
-        .route(
-            "/api/cart",
-            get(|State(b): State<Barbora>| async move { b.account()?.view().await.map(Json) }),
-        )
-        .route(
-            "/api/cart/{id}",
-            axum::routing::delete(
-                |State(b): State<Barbora>, Path(id): Path<String>| async move {
-                    b.account()?.remove(Some(&id)).await.map(Json)
-                },
-            ),
-        )
-        .route(
-            "/api/cart",
-            axum::routing::delete(|State(b): State<Barbora>| async move {
-                b.account()?.remove(None).await.map(Json)
-            }),
-        )
-        .route(
-            "/api/orders",
-            get(
-                |State(b): State<Barbora>, Query(r): Query<Recent>| async move {
-                    b.account()?.orders(r.limit.unwrap_or(5)).await.map(Json)
-                },
-            ),
-        )
-        .route(
-            "/api/orders/{id}",
-            get(
-                |State(b): State<Barbora>, Path(id): Path<String>| async move {
-                    b.account()?.detail(&id).await.map(Json)
-                },
-            ),
-        )
-        .route(
-            "/api/orders/{id}/reorder",
-            post(
-                |State(b): State<Barbora>, Path(id): Path<String>| async move {
-                    b.account()?.reorder(&id).await.map(Json)
-                },
-            ),
-        )
-        .route(
-            "/api/cart/repeating",
-            post(
-                |State(b): State<Barbora>, Json(input): Json<crate::tools::Frequency>| async move {
-                    b.account()?
-                        .repeating(
-                            input.order_count.unwrap_or(10),
-                            input.min_frequency.unwrap_or(0.8),
-                        )
-                        .await
-                        .map(Json)
-                },
-            ),
-        )
+        .route("/api/cart", get(view).post(cart).delete(clear))
+        .route("/api/cart/save", post(save))
+        .route("/api/cart/{id}", delete(remove))
+        .route("/api/cart/repeating", post(repeating))
+        .route("/api/orders", get(orders))
+        .route("/api/orders/{id}", get(detail))
+        .route("/api/orders/{id}/reorder", post(reorder))
         .with_state(barbora);
-    if !private {
-        return Ok(app);
-    }
+    if private { protect(app) } else { Ok(app) }
+}
+
+async fn view(State(b): State<Barbora>) -> ApiResult<crate::account::Basket> {
+    b.account()?.view().await.map(Json)
+}
+
+async fn clear(State(b): State<Barbora>) -> ApiResult<crate::account::Basket> {
+    b.account()?.remove(None).await.map(Json)
+}
+
+async fn remove(
+    State(b): State<Barbora>,
+    Path(id): Path<String>,
+) -> ApiResult<crate::account::Basket> {
+    b.account()?.remove(Some(&id)).await.map(Json)
+}
+
+async fn save(
+    State(b): State<Barbora>,
+    Json(input): Json<SaveCart>,
+) -> ApiResult<serde_json::Value> {
+    b.account()?.save(&input.name).await.map(Json)
+}
+
+async fn repeating(
+    State(b): State<Barbora>,
+    Json(input): Json<Frequency>,
+) -> ApiResult<serde_json::Value> {
+    b.account()?
+        .repeating(input.count(), input.threshold())
+        .await
+        .map(Json)
+}
+
+async fn orders(
+    State(b): State<Barbora>,
+    Query(input): Query<Recent>,
+) -> ApiResult<Vec<crate::orders::Order>> {
+    b.account()?.orders(input.limit()).await.map(Json)
+}
+
+async fn detail(
+    State(b): State<Barbora>,
+    Path(id): Path<String>,
+) -> ApiResult<crate::orders::Detail> {
+    b.account()?.detail(&id).await.map(Json)
+}
+
+async fn reorder(State(b): State<Barbora>, Path(id): Path<String>) -> ApiResult<serde_json::Value> {
+    b.account()?.reorder(&id).await.map(Json)
+}
+
+fn protect(app: Router) -> Result<Router, Box<dyn std::error::Error>> {
     let key = std::env::var("BARBORA_ACCESS_KEY").unwrap_or_default();
     if key.len() < 32
         || key.contains(char::is_whitespace)

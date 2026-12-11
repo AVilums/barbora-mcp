@@ -1,4 +1,3 @@
-use crate::account::Change;
 use crate::barbora::{Barbora, Error, SITE, Unit, valid_id};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -10,33 +9,15 @@ pub struct Cart {
     id: Option<String>,
     /// Final quantity for a single product. Defaults to one.
     quantity: Option<f64>,
-    items: Option<Vec<Item>>,
+    items: Option<Vec<Change>>,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
-struct Item {
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct Change {
     /// Product ID as returned by search_products.
-    id: String,
+    pub id: String,
     /// Desired final amount in the product's advertised order unit.
-    quantity: f64,
-}
-
-#[derive(Serialize)]
-pub struct Handoff {
-    instructions: &'static str,
-    lines: Vec<Line>,
-    cart_url: String,
-    verify_function: String,
-}
-
-#[derive(Serialize)]
-struct Line {
-    id: String,
-    title: String,
-    quantity: f64,
-    unit: String,
-    tab_url: String,
-    browser_function: String,
+    pub quantity: f64,
 }
 
 fn validate_qty(q: f64, unit: &Unit) -> Result<(), Error> {
@@ -60,7 +41,7 @@ fn validate_qty(q: f64, unit: &Unit) -> Result<(), Error> {
 impl Barbora {
     pub async fn cart(&self, cart: Cart) -> Result<serde_json::Value, Error> {
         let items = match (cart.id, cart.quantity, cart.items) {
-            (Some(id), quantity, None) => vec![Item {
+            (Some(id), quantity, None) => vec![Change {
                 id,
                 quantity: quantity.unwrap_or(1.0),
             }],
@@ -82,51 +63,48 @@ impl Barbora {
                 ));
             }
         }
-        let mut changes = Vec::new();
         let mut lines = Vec::new();
-        let mut expected = Vec::new();
-        for item in items {
-            let p = self.product(&item.id).await?;
-            if p.status != "active" {
-                return Err(Error::Invalid(format!("{} is unavailable", p.title)));
+        for item in &items {
+            let product = self.product(&item.id).await?;
+            if product.status != "active" {
+                return Err(Error::Invalid(format!("{} is unavailable", product.title)));
             }
-            validate_qty(item.quantity, &p.unit)?;
-            if self.session.is_some() {
-                changes.push(Change {
-                    id: p.id,
-                    quantity: item.quantity,
-                });
-                continue;
+            validate_qty(item.quantity, &product.unit).map_err(|error| {
+                Error::Invalid(format!("{} ({}) — {error}", product.title, item.id))
+            })?;
+            if self.session.is_none() {
+                lines.push((product, item.quantity));
             }
-            expected.push(serde_json::json!([p.id, p.url, item.quantity]));
-            let args = serde_json::json!([p.id, item.quantity]);
-            lines.push(Line {
-                tab_url: format!("{SITE}/search?q={}", p.id),
-                id: p.id,
-                title: p.title,
-                quantity: item.quantity,
-                unit: p.unit.r#type,
-                browser_function: format!(
-                    "async () => ({}) (...{})",
-                    include_str!("browser-cart.js").trim(),
-                    args
-                ),
-            });
         }
-        if let Some(session) = &self.session {
-            return session.apply(changes).await;
+        match &self.session {
+            Some(session) => session.apply(items).await,
+            None => Ok(browser_steps(lines)),
         }
-        Ok(serde_json::json!(Handoff {
-            lines,
-            verify_function: format!(
-                "() => ({})({})",
-                include_str!("verify-cart.js").trim(),
-                serde_json::json!(expected)
-            ),
-            cart_url: format!("{SITE}/cart"),
-            instructions: "Use the same shopper browser tab throughout. For each line navigate to tab_url, wait for the shop to load, and evaluate browser_function. If a shop prompt appears, let the shopper resolve it and retry. Stop on an error and report any earlier changes. After all lines, navigate to cart_url. Evaluate verify_function on the loaded cart page. Report success only when verified is true. Report any mismatch and the displayed total. Without browser access report pending. Leave checkout to the shopper.",
-        }))
     }
+}
+
+fn browser_steps(products: Vec<(crate::barbora::Product, f64)>) -> serde_json::Value {
+    use serde_json::json;
+    let mut lines = Vec::new();
+    let mut expected = Vec::new();
+    for (product, quantity) in products {
+        expected.push(json!([product.id, product.url, quantity]));
+        let args = json!([product.id, quantity]);
+        lines.push(json!({
+            "tab_url": format!("{SITE}/search?q={}", product.id),
+            "id": product.id,
+            "title": product.title,
+            "quantity": quantity,
+            "unit": product.unit.r#type,
+            "browser_function": format!("async () => ({}) (...{args})",include_str!("browser-cart.js").trim())
+        }));
+    }
+    json!({
+        "lines":lines,
+        "verify_function":format!("() => ({})({})",include_str!("verify-cart.js").trim(),json!(expected)),
+        "cart_url":format!("{SITE}/cart"),
+        "instructions": "Use one shopper tab. For each line open tab_url, wait for the shop and run browser_function. Stop on errors and report earlier changes. Let the shopper resolve prompts. Open cart_url and run verify_function. Report mismatches and total. Without verification report pending. Leave checkout to the shopper."
+    })
 }
 
 #[cfg(test)]
