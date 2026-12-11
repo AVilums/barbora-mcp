@@ -119,7 +119,10 @@ impl Barbora {
         })
     }
 
-    pub async fn search(&self, q: &str) -> Result<Vec<Product>, Error> {
+    pub async fn search(&self, q: &str, limit: usize) -> Result<Vec<Product>, Error> {
+        if !(1..=60).contains(&limit) {
+            return Err(Error::Invalid("Choose 1–60 results".into()));
+        }
         let q = q.trim();
         if q.is_empty() || q.chars().count() > 160 {
             return Err(Error::Invalid("Enter a query of 1–160 characters".into()));
@@ -134,7 +137,9 @@ impl Barbora {
             .map_err(failed)?
             .error_for_status()
             .map_err(failed)?;
-        parse(&response.text().await.map_err(failed)?)
+        let mut products = parse(&response.text().await.map_err(failed)?)?;
+        products.truncate(limit);
+        Ok(products)
     }
 
     pub async fn product(&self, id: &str) -> Result<Product, Error> {
@@ -143,7 +148,7 @@ impl Barbora {
                 "Expected an 18-digit product ID, including leading zeroes".into(),
             ));
         }
-        self.search(id)
+        self.search(id, 60)
             .await?
             .into_iter()
             .find(|p| p.id == id)

@@ -1,6 +1,7 @@
 use crate::{
-    barbora::{Barbora, Error, Product},
+    barbora::{Barbora, Error},
     cart::Cart,
+    input::{Frequency, Recent, SaveCart, Search},
 };
 use rmcp::{
     ErrorData,
@@ -12,36 +13,14 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize, JsonSchema)]
-pub struct Search {
-    /// Search term in Latvian.
-    #[serde(alias = "query")]
-    q: String,
-    pub limit: Option<usize>,
-}
-#[derive(Debug, Deserialize, JsonSchema)]
-pub struct SaveCart {
-    pub name: String,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
 struct Lookup {
     id: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
-pub struct Recent {
-    pub limit: Option<usize>,
-}
-#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct OrderId {
     order_id: String,
-}
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct Frequency {
-    pub order_count: Option<usize>,
-    pub min_frequency: Option<f64>,
 }
 
 #[derive(Clone)]
@@ -76,7 +55,7 @@ impl Tools {
         &self,
         Parameters(input): Parameters<Search>,
     ) -> Result<CallToolResult, ErrorData> {
-        reply(results(&self.0, input, 20).await)
+        reply(self.0.search(&input.q, input.limit.unwrap_or(20)).await)
     }
 
     #[tool(
@@ -139,7 +118,7 @@ impl Tools {
         &self,
         Parameters(input): Parameters<Recent>,
     ) -> Result<CallToolResult, ErrorData> {
-        reply(self.session()?.orders(input.limit.unwrap_or(5)).await)
+        reply(self.session()?.orders(input.limit()).await)
     }
 
     #[tool(
@@ -170,25 +149,8 @@ impl Tools {
     ) -> Result<CallToolResult, ErrorData> {
         reply(
             self.session()?
-                .repeating(
-                    input.order_count.unwrap_or(10),
-                    input.min_frequency.unwrap_or(0.8),
-                )
+                .repeating(input.count(), input.threshold())
                 .await,
         )
     }
-}
-
-pub async fn results(
-    client: &Barbora,
-    input: Search,
-    default: usize,
-) -> Result<Vec<Product>, Error> {
-    let limit = input.limit.unwrap_or(default);
-    if !(1..=60).contains(&limit) {
-        return Err(Error::Invalid("Choose 1–60 results".into()));
-    }
-    let mut products = client.search(&input.q).await?;
-    products.truncate(limit);
-    Ok(products)
 }

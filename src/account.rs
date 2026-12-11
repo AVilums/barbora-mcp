@@ -6,11 +6,7 @@ use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-#[derive(Deserialize, Serialize)]
-pub struct Change {
-    pub id: String,
-    pub quantity: f64,
-}
+use crate::cart::Change;
 
 #[derive(Serialize, Deserialize)]
 struct Line {
