@@ -1,8 +1,5 @@
-use crate::{
-    barbora::{Barbora, Error},
-    cart::Cart,
-    input::{Frequency, Recent, SaveCart, Search},
-};
+use super::input::{Frequency, Recent, SaveCart, Search};
+use crate::barbora::{Barbora, Cart, Error, Session};
 use rmcp::{
     ErrorData,
     handler::server::wrapper::Parameters,
@@ -41,7 +38,7 @@ fn reply<T: Serialize>(result: Result<T, Error>) -> Result<CallToolResult, Error
 
 #[tool_router(server_handler)]
 impl Tools {
-    fn session(&self) -> Result<&crate::session::Session, ErrorData> {
+    fn session(&self) -> Result<&Session, ErrorData> {
         self.0
             .account()
             .map_err(|e| ErrorData::invalid_request(e.to_string(), None))

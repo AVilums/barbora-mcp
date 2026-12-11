@@ -1,9 +1,8 @@
-use crate::{
-    barbora::{Barbora, Error, Product},
-    cart::Cart,
+use super::{
     input::{Frequency, Recent, SaveCart, Search},
-    tools::Tools,
+    mcp::Tools,
 };
+use crate::barbora::{Barbora, Basket, Cart, Detail, Error, Order, Product};
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
@@ -77,18 +76,15 @@ pub fn router(barbora: Barbora) -> Result<Router, Box<dyn std::error::Error>> {
     if private { protect(app) } else { Ok(app) }
 }
 
-async fn view(State(b): State<Barbora>) -> ApiResult<crate::account::Basket> {
+async fn view(State(b): State<Barbora>) -> ApiResult<Basket> {
     b.account()?.view().await.map(Json)
 }
 
-async fn clear(State(b): State<Barbora>) -> ApiResult<crate::account::Basket> {
+async fn clear(State(b): State<Barbora>) -> ApiResult<Basket> {
     b.account()?.remove(None).await.map(Json)
 }
 
-async fn remove(
-    State(b): State<Barbora>,
-    Path(id): Path<String>,
-) -> ApiResult<crate::account::Basket> {
+async fn remove(State(b): State<Barbora>, Path(id): Path<String>) -> ApiResult<Basket> {
     b.account()?.remove(Some(&id)).await.map(Json)
 }
 
@@ -109,17 +105,11 @@ async fn repeating(
         .map(Json)
 }
 
-async fn orders(
-    State(b): State<Barbora>,
-    Query(input): Query<Recent>,
-) -> ApiResult<Vec<crate::orders::Order>> {
+async fn orders(State(b): State<Barbora>, Query(input): Query<Recent>) -> ApiResult<Vec<Order>> {
     b.account()?.orders(input.limit()).await.map(Json)
 }
 
-async fn detail(
-    State(b): State<Barbora>,
-    Path(id): Path<String>,
-) -> ApiResult<crate::orders::Detail> {
+async fn detail(State(b): State<Barbora>, Path(id): Path<String>) -> ApiResult<Detail> {
     b.account()?.detail(&id).await.map(Json)
 }
 

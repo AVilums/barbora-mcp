@@ -1,4 +1,7 @@
-use crate::barbora::{Barbora, Error, SITE, Unit, valid_id};
+use super::{
+    Barbora, Error, Product, SITE,
+    catalog::{Unit, valid_id},
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -83,7 +86,7 @@ impl Barbora {
     }
 }
 
-fn browser_steps(products: Vec<(crate::barbora::Product, f64)>) -> serde_json::Value {
+fn browser_steps(products: Vec<(Product, f64)>) -> serde_json::Value {
     use serde_json::json;
     let mut lines = Vec::new();
     let mut expected = Vec::new();
@@ -96,12 +99,12 @@ fn browser_steps(products: Vec<(crate::barbora::Product, f64)>) -> serde_json::V
             "title": product.title,
             "quantity": quantity,
             "unit": product.unit.r#type,
-            "browser_function": format!("async () => ({}) (...{args})",include_str!("browser-cart.js").trim())
+            "browser_function": format!("async () => ({}) (...{args})",include_str!("../browser/browser-cart.js").trim())
         }));
     }
     json!({
         "lines":lines,
-        "verify_function":format!("() => ({})({})",include_str!("verify-cart.js").trim(),json!(expected)),
+        "verify_function":format!("() => ({})({})",include_str!("../browser/verify-cart.js").trim(),json!(expected)),
         "cart_url":format!("{SITE}/cart"),
         "instructions": "Use one shopper tab. For each line open tab_url, wait for the shop and run browser_function. Stop on errors and report earlier changes. Let the shopper resolve prompts. Open cart_url and run verify_function. Report mismatches and total. Without verification report pending. Leave checkout to the shopper."
     })

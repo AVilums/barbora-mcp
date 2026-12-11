@@ -1,8 +1,4 @@
-use crate::{
-    barbora::{Error, valid_id},
-    cart::Change,
-    session::Session,
-};
+use super::{Error, Session, cart::Change, catalog::valid_id};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

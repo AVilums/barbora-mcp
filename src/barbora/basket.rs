@@ -1,12 +1,7 @@
-use crate::{
-    barbora::{Error, valid_id},
-    session::Session,
-};
+use super::{Error, Session, cart::Change, catalog::valid_id};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-
-use crate::cart::Change;
 
 #[derive(Serialize, Deserialize)]
 struct Line {

@@ -1,14 +1,6 @@
-mod account;
-mod api;
 mod barbora;
-mod cart;
-mod input;
 mod login;
-mod orders;
-mod session;
-mod tools;
-
-use rmcp::{ServiceExt, transport::stdio};
+mod transport;
 
 const HELP: &str = "barbora-mcp [command]
 
@@ -45,15 +37,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 login::from_env()?
             };
             let client = barbora::Barbora::new(session)?;
-            tools::Tools(client).serve(stdio()).await?.waiting().await?;
+            transport::serve_stdio(client).await?;
         }
         Some("serve") => {
             let client = barbora::Barbora::new(login::from_env()?)?;
-            let addr = std::env::var("BARBORA_BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());
-            let router = api::router(client)?;
-            let listener = tokio::net::TcpListener::bind(addr).await?;
-            eprintln!("Serving on {}", listener.local_addr()?);
-            axum::serve(listener, router).await?;
+            transport::serve_http(client).await?;
         }
         _ => return Err("Unknown command. See barbora-mcp --help".into()),
     }

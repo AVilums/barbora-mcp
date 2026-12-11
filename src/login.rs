@@ -1,4 +1,4 @@
-use crate::session::Session;
+use crate::barbora::Session;
 use keyring::Entry;
 use serde::{Deserialize, Serialize};
 use std::io::{self, Write};
