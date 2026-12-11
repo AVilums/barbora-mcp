@@ -1,11 +1,11 @@
 # barbora-mcp
 
 A Rust [MCP](https://modelcontextprotocol.io/) server for [Barbora Latvia](https://barbora.lv).
-Compare groceries by unit price, manage your cart and rebuild your usual basket
-from past orders. One binary supports stdio, Streamable HTTP and a JSON API.
+Use Barbora with an agent. Compare, plan, create and save carts. 
+One binary supports stdio, Streamable HTTP and a JSON API. Currently only stdio stable-ish.
 
-Unofficial and intended for personal use. Inspired by
-[barbora-ee-mcp](https://github.com/cergfix/barbora-ee-mcp).
+Unofficial and intended for personal use.
+
 You review the cart and check out on Barbora.
 
 ## Try it with Codex
@@ -20,11 +20,8 @@ codex mcp list
 
 Open a new Codex session and ask
 
-> Search Barbora for “piens”. Compare three 2% milks by price per litre.
-> Flag loyalty discounts and leave my cart unchanged.
+> Using Barbora, provide for us (2 people) a cart with 100 EUR budget for 7 day dinner + the actual meal recipes. Easy to make, tasty, no mushrooms, no seed oils, healthy. Save the cart as 'weekly-dinners-1.0'.
 
-Search works immediately. Use Latvian search terms and keep product IDs as
-strings so they retain their leading zeroes.
 
 ## Tools
 
@@ -57,44 +54,41 @@ Use the product’s order unit, minimum and step for weighted items.
 - Catalogue prices use the public shop. Check your account cart for availability,
   loyalty pricing and the final total.
 
-## Connect your own account
+## Sign in with email and password
 
-Sign in on barbora.lv in your browser, including with Google. In Firefox,
-open Developer Tools → Storage → Cookies → https://barbora.lv.
-Use only your own `.BRBAUTH` value at the hidden prompt below. Treat it as a
-password. Keep it out of chats, configuration files and shell history.
+Use your Barbora email and **Barbora password**. If you registered with Google,
+use the password reset link on [Barbora](https://barbora.lv/login) to set one.
 
-Run this in Bash to start a private local server. The separate access key lets
-Codex connect without receiving your Barbora cookie.
-
-```bash
-export BARBORA_ACCESS_KEY="$(openssl rand -hex 32)"
-read -rsp 'Barbora session value: ' session
-echo
-BARBORA_SESSION="$session" barbora-mcp serve &
-server_pid=$!
-unset session
-codex mcp add barbora-private --url http://127.0.0.1:8080/mcp --bearer-token-env-var BARBORA_ACCESS_KEY
-codex
+```sh
+barbora-mcp login
+./scripts/barbora-codex resume
 ```
 
-> Use barbora-private to show my cart and last three orders. Don't change anything.
+The password prompt hides input. Login checks your cart before saving the
+credentials to the OS keyring. Linux desktops need a running Secret Service
+such as GNOME Keyring. The launcher selects account mode for this Codex run.
+For other stdio clients, use command `barbora-mcp` and argument `account`.
 
-Then try “Set my cart to two cartons of the cheapest milk we compared.
-Keep everything else and verify the quantity.” Refresh [your cart](https://barbora.lv/cart).
 
-After exiting Codex, stop the server in the same shell.
+Each server signs in on its first account request and keeps session cookies
+in memory. On HTTP 401 or 403 it signs in again and retries the request once.
+Run `barbora-mcp login` to replace saved credentials or `barbora-mcp logout`
+to delete them. Restart running clients after either change.
 
-```bash
-kill "$server_pid"
-unset BARBORA_ACCESS_KEY
-codex mcp remove barbora-private
+## Private HTTP and Docker
+
+Supply `BARBORA_EMAIL` and `BARBORA_PASSWORD` through your deployment's
+secret manager. These variables also work in default stdio mode. Private
+HTTP requires a separate random `BARBORA_ACCESS_KEY` of at least 32 ASCII
+characters. Every request needs `Authorization: Bearer <access key>`.
+Each server shares one account across all authorized clients.
+
+With those three variables exported and the image built, run
+
+```sh
+docker run --rm -p 127.0.0.1:8080:8080 \
+  -e BARBORA_EMAIL -e BARBORA_PASSWORD -e BARBORA_ACCESS_KEY barbora-mcp
 ```
-
-The server reads the session at startup. Repeat setup after expiry. Each
-instance uses one account. Anyone with the access key can read its orders
-and change its cart. Private HTTP mode requires a separate key of at least
-32 ASCII characters and checks it on every route.
 
 ## HTTP and ChatGPT
 

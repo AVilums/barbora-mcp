@@ -1,34 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-read -rs -p 'Paste the .BRBAUTH value only, then press Enter: ' cookie
-echo
-[[ -n "$cookie" ]] || exit 1
-unset BARBORA_SESSION
-BARBORA_ACCESS_KEY=$(openssl rand -hex 32)
-export BARBORA_ACCESS_KEY
-address=127.0.0.1:18080
-BARBORA_BIND=$address BARBORA_SESSION="$cookie" barbora-mcp serve &
-server=$!
-unset cookie
-trap 'kill "$server" 2>/dev/null || true' EXIT
-
-for attempt in {1..30}; do
-    sleep 0.1
-    kill -0 "$server" 2>/dev/null || exit 1
-    if status=$(curl -s --noproxy '*' --max-time 25 -o /dev/null -w '%{http_code}' \
-        -H @- "http://$address/api/cart" <<<"Authorization: Bearer $BARBORA_ACCESS_KEY"); then
-        break
-    else
-        [[ "$?" == 7 ]] || exit 1
-    fi
-done
-case "$status" in
-    200) echo 'Cart read succeeded.' ;;
-    401) echo 'Cart access denied. Check the current .BRBAUTH value in Firefox.' >&2; exit 1 ;;
-    *) echo "Cart check failed (HTTP $status)." >&2; exit 1 ;;
-esac
-codex -c 'mcp_servers.barbora.enabled=false' \
-    -c 'mcp_servers.barbora-private.enabled=true' \
-    -c "mcp_servers.barbora-private.url=\"http://$address/mcp\"" \
-    -c 'mcp_servers.barbora-private.bearer_token_env_var="BARBORA_ACCESS_KEY"' "$@"
+exec codex -c 'mcp_servers.barbora-private.enabled=false' \
+    -c 'mcp_servers.barbora.env_vars=["DBUS_SESSION_BUS_ADDRESS","XDG_RUNTIME_DIR"]' \
+    -c 'mcp_servers.barbora.enabled=true' \
+    -c 'mcp_servers.barbora.command="barbora-mcp"' \
+    -c 'mcp_servers.barbora.args=["account"]' "$@"

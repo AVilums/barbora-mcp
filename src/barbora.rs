@@ -19,7 +19,7 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Auth => {
-                f.write_str("Barbora sign-in required. Restart with a valid BARBORA_SESSION.")
+                f.write_str("Barbora sign-in required. Check your Barbora email and password, then run barbora-mcp login and restart account mode.")
             }
             Self::Invalid(s) | Self::Missing(s) | Self::Store(s) => f.write_str(s),
         }
@@ -108,14 +108,14 @@ impl Barbora {
     pub fn account(&self) -> Result<&Session, Error> {
         self.session.as_deref().ok_or(Error::Auth)
     }
-    pub fn new() -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn new(session: Option<Session>) -> Result<Self, Box<dyn std::error::Error>> {
         let client = Client::builder()
             .user_agent("barbora-mcp/0.1")
             .timeout(Duration::from_secs(20))
             .build()?;
         Ok(Self {
             client,
-            session: Session::from_env()?.map(Arc::new),
+            session: session.map(Arc::new),
         })
     }
 
