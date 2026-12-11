@@ -55,6 +55,30 @@ impl Session {
         basket(&self.request(Method::GET, "cart", None).await?)
     }
 
+    pub async fn save(&self, name: &str) -> Result<Value, Error> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().any(char::is_control) {
+            return Err(Error::Invalid("Enter a saved cart name".into()));
+        }
+        let _guard = self.writes.lock().await;
+        if self.view().await?.items.is_empty() {
+            return Err(Error::Invalid("The cart is empty".into()));
+        }
+        let saved = self
+            .request(
+                Method::POST,
+                "saved-cart",
+                Some(json!({"name": name, "populateWithCart": true})),
+            )
+            .await?;
+        if saved["name"].as_str() != Some(name) {
+            return Err(Error::Store(
+                "Save unconfirmed. Check saved carts before retrying.".into(),
+            ));
+        }
+        Ok(json!({"name":name,"id":saved["id"]}))
+    }
+
     pub async fn remove(&self, id: Option<&str>) -> Result<Basket, Error> {
         let _guard = self.writes.lock().await;
         let path = match id {

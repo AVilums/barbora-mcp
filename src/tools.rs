@@ -19,6 +19,11 @@ pub struct Search {
     pub limit: Option<usize>,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct SaveCart {
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct Lookup {
     id: String,
 }
@@ -101,6 +106,16 @@ impl Tools {
     )]
     async fn view_cart(&self) -> Result<CallToolResult, ErrorData> {
         reply(self.session()?.view().await)
+    }
+
+    #[tool(
+        description = "Save the entire current Barbora cart as a new named list. For today use the current Riga date in YYYY-MM-DD. Verify cart contents first."
+    )]
+    async fn save_cart(
+        &self,
+        Parameters(input): Parameters<SaveCart>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(self.session()?.save(&input.name).await)
     }
 
     #[tool(description = "Remove one product line from the signed-in cart.")]

@@ -65,6 +65,14 @@ pub fn router(barbora: Barbora) -> Result<Router, Box<dyn std::error::Error>> {
         .route("/api/products/{id}", get(product))
         .route("/api/cart", post(cart))
         .route(
+            "/api/cart/save",
+            post(
+                |State(b): State<Barbora>, Json(input): Json<crate::tools::SaveCart>| async move {
+                    b.account()?.save(&input.name).await.map(Json)
+                },
+            ),
+        )
+        .route(
             "/api/cart",
             get(|State(b): State<Barbora>| async move { b.account()?.view().await.map(Json) }),
         )
@@ -128,7 +136,7 @@ pub fn router(barbora: Barbora) -> Result<Router, Box<dyn std::error::Error>> {
     if key.len() < 32
         || key.contains(char::is_whitespace)
         || !key.is_ascii()
-        || Some(&key) == std::env::var("BARBORA_SESSION").ok().as_ref()
+        || Some(&key) == std::env::var("BARBORA_PASSWORD").ok().as_ref()
     {
         return Err(
             "Private HTTP mode needs a separate random BARBORA_ACCESS_KEY (32+ ASCII characters)"
