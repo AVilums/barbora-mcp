@@ -1,4 +1,4 @@
-use super::{Error, SITE};
+use super::Error;
 use reqwest::{Client, Method, Response};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -12,16 +12,18 @@ pub struct Credentials {
 pub struct Session {
     credentials: Credentials,
     client: Mutex<Option<Arc<Client>>>,
+    site: &'static str,
     base: String,
     pub writes: Mutex<()>,
 }
 
 impl Session {
-    pub fn new(credentials: Credentials) -> Self {
+    pub fn new(site: &'static str, credentials: Credentials) -> Self {
         Self {
             credentials,
             client: Mutex::new(None),
-            base: format!("{SITE}/proxy/api/v1"),
+            site,
+            base: format!("{site}/proxy/api/v1"),
             writes: Mutex::new(()),
         }
     }
@@ -48,8 +50,8 @@ impl Session {
         });
         let response = client
             .post(format!("{}/auth/login", self.base))
-            .header("Origin", SITE)
-            .header("Referer", format!("{SITE}/login"))
+            .header("Origin", self.site)
+            .header("Referer", format!("{}/login", self.site))
             .header("x-target", "")
             .json(&payload)
             .send()
@@ -79,8 +81,8 @@ impl Session {
         let mut req = client
             .request(method, format!("{}/{path}", self.base))
             .header("x-target", "")
-            .header("Origin", SITE)
-            .header("Referer", format!("{SITE}/cart"));
+            .header("Origin", self.site)
+            .header("Referer", format!("{}/cart", self.site));
         if let Some(data) = body {
             req = req.json(data);
         }

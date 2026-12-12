@@ -3,7 +3,7 @@ use serde::Deserialize;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct Search {
-    /// Search term in Latvian.
+    /// Search term in the store’s local language.
     #[serde(alias = "query")]
     pub q: String,
     pub limit: Option<usize>,

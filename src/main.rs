@@ -4,7 +4,7 @@ mod barbora;
 mod config;
 mod transport;
 
-use barbora::{Barbora, Session};
+use barbora::Barbora;
 use config::Config;
 use std::{error::Error, path::PathBuf, process::ExitCode};
 
@@ -15,6 +15,7 @@ const HELP: &str = "barbora-mcp [--env-file PATH] [command]
 
 With no command, start stdio MCP. Credentials come from BARBORA_EMAIL and
 BARBORA_PASSWORD in the environment or .env in the current directory.
+BARBORA_REGION selects the store (lv by default, ee or lt).
 Account access over HTTP also requires BARBORA_ACCESS_KEY.";
 
 #[tokio::main]
@@ -51,13 +52,14 @@ async fn run() -> Result<(), Box<dyn Error>> {
         None | Some("status" | "account" | "serve") => {
             let config = Config::load(env_file.as_deref())?;
             let credentials = config.credentials()?;
+            let site = config.site()?;
             if command == Some("serve") {
                 let http = config.http(credentials.as_ref())?;
-                transport::serve_http(Barbora::new(credentials.map(Session::new))?, http).await?;
+                transport::serve_http(Barbora::new(site, credentials)?, http).await?;
                 return Ok(());
             }
 
-            let client = Barbora::new(credentials.map(Session::new))?;
+            let client = Barbora::new(site, credentials)?;
             if command == Some("status") {
                 client.account()?.view().await?;
                 println!("Barbora account verified. Cart access works.");

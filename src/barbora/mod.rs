@@ -11,8 +11,6 @@ use reqwest::Client;
 use std::sync::Arc;
 use std::time::Duration;
 
-pub const SITE: &str = "https://barbora.lv";
-
 #[derive(Debug)]
 pub enum Error {
     NotConfigured,
@@ -36,6 +34,7 @@ impl std::error::Error for Error {}
 
 #[derive(Clone)]
 pub struct Barbora {
+    pub site: &'static str,
     client: Client,
     session: Option<Arc<Session>>,
 }
@@ -44,14 +43,18 @@ impl Barbora {
     pub fn account(&self) -> Result<&Session, Error> {
         self.session.as_deref().ok_or(Error::NotConfigured)
     }
-    pub fn new(session: Option<Session>) -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn new(
+        site: &'static str,
+        credentials: Option<Credentials>,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         let client = Client::builder()
             .user_agent("barbora-mcp/0.1")
             .timeout(Duration::from_secs(20))
             .build()?;
         Ok(Self {
             client,
-            session: session.map(Arc::new),
+            site,
+            session: credentials.map(|c| Arc::new(Session::new(site, c))),
         })
     }
 }

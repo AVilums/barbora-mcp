@@ -1,6 +1,6 @@
 # barbora-mcp
 
-Plan meals, compare unit prices and save baskets on [Barbora Latvia](https://barbora.lv).
+Plan meals, compare unit prices and save baskets on Barbora in [Latvia](https://barbora.lv), [Estonia](https://barbora.ee) and [Lithuania](https://barbora.lt).
 Unofficial, for perosnal use. Rust server runs MCP over local stdio or Streamable HTTP.
 You review the basket and check out on Barbora.
 
@@ -13,8 +13,9 @@ cargo install --locked --path .
 cp .env.example .env
 ```
 
-Edit `.env` with your Barbora email and password. If you registered with
-Google, set a Barbora password through [password recovery](https://barbora.lv/login).
+Set `BARBORA_REGION` in `.env` to `lv` (default), `ee` or `lt`. Each server uses one store. Add your email and password for that region store there as well.
+
+If you registered with Google, use password recovery on that store’s login page.
 Check the connection with `barbora-mcp status` from the repository directory. It reads the cart without changing it.
 
 To use plain Codex (similar to other CLIs) from any directory, add this to `~/.codex/config.toml`.

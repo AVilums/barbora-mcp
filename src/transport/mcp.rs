@@ -44,10 +44,14 @@ impl ServerHandler for Tools {
                 "barbora-mcp",
                 env!("CARGO_PKG_VERSION"),
             ));
-        match self.0.account() {
-            Ok(_) => config,
-            Err(error) => config.with_instructions(error.to_string()),
+        let mut instructions = format!(
+            "Use the local language of {} for product searches.",
+            self.0.site
+        );
+        if let Err(error) = self.0.account() {
+            instructions.push_str(&format!(" {error}"));
         }
+        config.with_instructions(instructions)
     }
 }
 
@@ -61,7 +65,7 @@ impl Tools {
 
     #[tool(
         annotations(read_only_hint = true),
-        description = "Search Barbora Latvia by Latvian product name. Returns EUR prices, unit prices, order units and loyalty conditions."
+        description = "Search Barbora by local product name. Returns EUR prices, unit prices, order units and loyalty conditions."
     )]
     async fn search_products(
         &self,
@@ -72,7 +76,7 @@ impl Tools {
 
     #[tool(
         annotations(read_only_hint = true),
-        description = "Find a Barbora Latvia product by its numeric code."
+        description = "Find a Barbora product by its numeric code."
     )]
     async fn get_product(
         &self,
@@ -100,7 +104,7 @@ impl Tools {
     }
 
     #[tool(
-        description = "Save the entire current Barbora cart as a new named list. For today use the current Riga date in YYYY-MM-DD. Verify cart contents first."
+        description = "Save the entire current Barbora cart as a new named list. For today use the store’s local date in YYYY-MM-DD. Verify cart contents first."
     )]
     async fn save_cart(
         &self,

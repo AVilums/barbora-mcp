@@ -46,6 +46,16 @@ impl Config {
         }
     }
 
+    pub fn site(&self) -> Result<&'static str, Box<dyn Error>> {
+        let region = self.value("BARBORA_REGION")?.unwrap_or_else(|| "lv".into());
+        match region.trim().to_ascii_lowercase().as_str() {
+            "lv" => Ok("https://barbora.lv"),
+            "ee" => Ok("https://barbora.ee"),
+            "lt" => Ok("https://barbora.lt"),
+            _ => Err("BARBORA_REGION must be lv, ee or lt".into()),
+        }
+    }
+
     pub fn credentials(&self) -> Result<Option<Credentials>, Box<dyn Error>> {
         let email = self
             .value("BARBORA_EMAIL")?

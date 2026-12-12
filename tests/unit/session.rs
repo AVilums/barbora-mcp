@@ -6,6 +6,20 @@ use axum::{
 use serde_json::json;
 use std::sync::Arc;
 
+async fn mock_session(app: Router) -> (Session, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut session = Session::new(
+        "https://barbora.ee",
+        Credentials {
+            email: "test@example.invalid".into(),
+            password: "fixture".into(),
+        },
+    );
+    session.base = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (session, server)
+}
+
 #[tokio::test]
 async fn renews_once_and_rejects_bad_credentials() {
     use axum::http::{HeaderMap, StatusCode};
@@ -15,20 +29,25 @@ async fn renews_once_and_rejects_bad_credentials() {
     let app = Router::new()
         .route(
             "/auth/login",
-            post(move |Json(body): Json<Value>| async move {
-                let attempt = attempts.fetch_add(1, Ordering::SeqCst) + 1;
-                if body["password"] != "fixture" {
-                    return Err(StatusCode::UNAUTHORIZED);
-                }
-                Ok([(
-                    "set-cookie",
-                    format!(".BRBAUTH={attempt}; Path=/; HttpOnly"),
-                )])
-            }),
+            post(
+                move |headers: HeaderMap, Json(body): Json<Value>| async move {
+                    assert_eq!(headers["origin"], "https://barbora.ee");
+                    assert_eq!(headers["referer"], "https://barbora.ee/login");
+                    let attempt = attempts.fetch_add(1, Ordering::SeqCst) + 1;
+                    if body["password"] != "fixture" {
+                        return Err(StatusCode::UNAUTHORIZED);
+                    }
+                    Ok([(
+                        "set-cookie",
+                        format!(".BRBAUTH={attempt}; Path=/; HttpOnly"),
+                    )])
+                },
+            ),
         )
         .route(
             "/cart",
             get(|headers: HeaderMap| async move {
+                assert_eq!(headers["referer"], "https://barbora.ee/cart");
                 if headers.get("cookie").is_some_and(|v| v == ".BRBAUTH=2") {
                     Ok(Json(json!({"ok":true})))
                 } else {
@@ -36,13 +55,7 @@ async fn renews_once_and_rejects_bad_credentials() {
                 }
             }),
         );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let mut session = Session::new(Credentials {
-        email: "test@example.invalid".into(),
-        password: "fixture".into(),
-    });
-    session.base = format!("http://{}", listener.local_addr().unwrap());
-    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (mut session, server) = mock_session(app).await;
     for _ in 0..2 {
         assert_eq!(
             session.request(Method::GET, "cart", None).await.unwrap()["ok"],
@@ -116,13 +129,7 @@ async fn rebuilds_basket_and_cleans_up_only_new_inactive_lines() {
                 remove.lock().await.retain(|line| line["id"] != fruit);
             }),
         );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let mut session = Session::new(Credentials {
-        email: "test@example.invalid".into(),
-        password: "fixture".into(),
-    });
-    session.base = format!("http://{}", listener.local_addr().unwrap());
-    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (session, server) = mock_session(app).await;
     let response = session.repeating(5, 0.8).await.unwrap();
     server.abort();
     let result = &response["result"];

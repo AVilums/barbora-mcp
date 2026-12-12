@@ -1,4 +1,4 @@
-use super::{Barbora, Error, SITE};
+use super::{Barbora, Error};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -42,7 +42,7 @@ pub fn valid_id(s: &str) -> bool {
     s.len() == 18 && s.bytes().all(|b| b.is_ascii_digit())
 }
 
-fn storefront_product(mut product: Product) -> Option<Product> {
+fn storefront_product(site: &str, mut product: Product) -> Option<Product> {
     let slug = &product.url;
     if !valid_id(&product.id)
         || slug.is_empty()
@@ -52,17 +52,17 @@ fn storefront_product(mut product: Product) -> Option<Product> {
     {
         return None;
     }
-    product.url = format!("{SITE}/p/{slug}");
+    product.url = format!("{site}/p/{slug}");
     Some(product)
 }
 
-fn parse_search(data: &Value) -> Result<Vec<Product>, Error> {
+fn parse_search(site: &str, data: &Value) -> Result<Vec<Product>, Error> {
     let rows = data["inventories"]
         .as_array()
         .ok_or_else(|| Error::Store("Unrecognized Barbora search response".into()))?;
     let products: Vec<_> = rows
         .iter()
-        .filter_map(|row| Product::deserialize(row).ok().and_then(storefront_product))
+        .filter_map(|row| storefront_product(site, Product::deserialize(row).ok()?))
         .collect();
     if products.is_empty() && !rows.is_empty() {
         return Err(Error::Store(
@@ -84,7 +84,10 @@ impl Barbora {
         let failed = |e: reqwest::Error| Error::Store(format!("Barbora search failed: {e}"));
         let data = self
             .client
-            .get(format!("{SITE}/proxy/api/v1/search/constructor/search"))
+            .get(format!(
+                "{}/proxy/api/v1/search/constructor/search",
+                self.site
+            ))
             .header("x-target", "")
             // Fetch the storefront's first page so bad records do not use up the caller's limit.
             .query(&[("SearchText", q), ("Offset", "0"), ("Limit", "60")])
@@ -96,7 +99,7 @@ impl Barbora {
             .json()
             .await
             .map_err(failed)?;
-        let mut products = parse_search(&data)?;
+        let mut products = parse_search(self.site, &data)?;
         products.truncate(limit);
         Ok(products)
     }
@@ -111,7 +114,7 @@ impl Barbora {
             |e: reqwest::Error| Error::Store(format!("Barbora product lookup failed: {e}"));
         let response = self
             .client
-            .get(format!("{SITE}/proxy/api/v1/product/{id}"))
+            .get(format!("{}/proxy/api/v1/product/{id}", self.site))
             .header("x-target", "")
             .send()
             .await
@@ -125,7 +128,7 @@ impl Barbora {
             .json()
             .await
             .map_err(failed)?;
-        storefront_product(product)
+        storefront_product(self.site, product)
             .filter(|product| product.id == id)
             .ok_or_else(|| Error::Store(format!("Unexpected Barbora response for product {id}")))
     }
