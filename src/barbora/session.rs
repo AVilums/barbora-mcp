@@ -122,4 +122,5 @@ impl Session {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/session.rs"]
 mod tests;
