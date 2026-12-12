@@ -1,60 +1,16 @@
-use super::{
-    input::{Frequency, Recent, SaveCart, Search},
-    mcp::Tools,
-};
-use crate::barbora::{Barbora, Basket, Cart, Detail, Error, Order, Product};
-use axum::{
-    Json, Router,
-    extract::{Path, Query, State},
-    http::StatusCode,
-    response::{IntoResponse, Response},
-    routing::{delete, get, post},
-};
+use super::mcp::Tools;
+use crate::barbora::Barbora;
+use axum::{Router, http::StatusCode, response::IntoResponse};
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
 };
-
-type ApiResult<T> = Result<Json<T>, Error>;
-
-impl IntoResponse for Error {
-    fn into_response(self) -> Response {
-        let status = match self {
-            Error::NotConfigured | Error::Auth => StatusCode::UNAUTHORIZED,
-            Error::Invalid(_) => StatusCode::BAD_REQUEST,
-            Error::Missing(_) => StatusCode::NOT_FOUND,
-            Error::Store(_) => StatusCode::BAD_GATEWAY,
-        };
-        (status, Json(serde_json::json!({"error": self.to_string()}))).into_response()
-    }
-}
-
-async fn search(
-    State(barbora): State<Barbora>,
-    Query(input): Query<Search>,
-) -> ApiResult<Vec<Product>> {
-    barbora
-        .search(&input.q, input.limit.unwrap_or(60))
-        .await
-        .map(Json)
-}
-
-async fn product(State(barbora): State<Barbora>, Path(id): Path<String>) -> ApiResult<Product> {
-    barbora.product(&id).await.map(Json)
-}
-
-async fn cart(
-    State(barbora): State<Barbora>,
-    Json(input): Json<Cart>,
-) -> ApiResult<serde_json::Value> {
-    barbora.cart(input).await.map(Json)
-}
 
 pub(super) fn router(
     barbora: Barbora,
     public_host: Option<&str>,
     access_key: Option<&str>,
 ) -> Router {
-    let tools = Tools(barbora.clone());
+    let tools = Tools(barbora);
     let mut config = StreamableHttpServerConfig::default();
     if let Some(host) = public_host {
         config = config.with_allowed_hosts(["localhost", "127.0.0.1", "::1", host]);
@@ -64,63 +20,11 @@ pub(super) fn router(
         LocalSessionManager::default().into(),
         config,
     );
-    let app = Router::new()
-        .route_service("/mcp", service)
-        .route("/api/products", get(search))
-        .route("/api/products/{id}", get(product))
-        .route("/api/cart", get(view).post(cart).delete(clear))
-        .route("/api/cart/save", post(save))
-        .route("/api/cart/{id}", delete(remove))
-        .route("/api/cart/repeating", post(repeating))
-        .route("/api/orders", get(orders))
-        .route("/api/orders/{id}", get(detail))
-        .route("/api/orders/{id}/reorder", post(reorder))
-        .with_state(barbora);
+    let app = Router::new().route_service("/mcp", service);
     match access_key {
         Some(key) => protect(app, key),
         None => app,
     }
-}
-
-async fn view(State(b): State<Barbora>) -> ApiResult<Basket> {
-    b.account()?.view().await.map(Json)
-}
-
-async fn clear(State(b): State<Barbora>) -> ApiResult<Basket> {
-    b.account()?.remove(None).await.map(Json)
-}
-
-async fn remove(State(b): State<Barbora>, Path(id): Path<String>) -> ApiResult<Basket> {
-    b.account()?.remove(Some(&id)).await.map(Json)
-}
-
-async fn save(
-    State(b): State<Barbora>,
-    Json(input): Json<SaveCart>,
-) -> ApiResult<serde_json::Value> {
-    b.account()?.save(&input.name).await.map(Json)
-}
-
-async fn repeating(
-    State(b): State<Barbora>,
-    Json(input): Json<Frequency>,
-) -> ApiResult<serde_json::Value> {
-    b.account()?
-        .repeating(input.count(), input.threshold())
-        .await
-        .map(Json)
-}
-
-async fn orders(State(b): State<Barbora>, Query(input): Query<Recent>) -> ApiResult<Vec<Order>> {
-    b.account()?.orders(input.limit()).await.map(Json)
-}
-
-async fn detail(State(b): State<Barbora>, Path(id): Path<String>) -> ApiResult<Detail> {
-    b.account()?.detail(&id).await.map(Json)
-}
-
-async fn reorder(State(b): State<Barbora>, Path(id): Path<String>) -> ApiResult<serde_json::Value> {
-    b.account()?.reorder(&id).await.map(Json)
 }
 
 fn protect(app: Router, key: &str) -> Router {

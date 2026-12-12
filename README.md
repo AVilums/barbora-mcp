@@ -1,11 +1,8 @@
 # barbora-mcp
 
-Agentic interaction with products and carts on: [Barbora Latvia](https://barbora.lv).
-Unofficial, for personal use.
-
-Supports local MCP, Streamable HTTP and a JSON API.
-
-No automated checkouts. Plan meals, compare products and prepare carts (or save them).
+Plan meals, compare unit prices and save baskets on [Barbora Latvia](https://barbora.lv).
+Unofficial, for perosnal use. Rust server runs MCP over local stdio or Streamable HTTP.
+You review the basket and check out on Barbora.
 
 ## Local setup
 
@@ -78,7 +75,7 @@ docker compose up --build -d
 ```
 
 The MCP endpoint is `http://127.0.0.1:8080/mcp`. Requests must include
-`Authorization: Bearer <BARBORA_ACCESS_KEY>`. The JSON API uses the same key.
+`Authorization: Bearer <BARBORA_ACCESS_KEY>`.
 The server signs in on the first account request, keeps the Barbora session
 in memory and renews it after expiry. One instance serves one account.
 
@@ -87,45 +84,14 @@ docker compose logs -f
 docker compose down
 ```
 
-## HTTP and ChatGPT
-
-For a local HTTP server without Docker, run `barbora-mcp serve` from this
-repository. It loads `.env` automatically. To use public catalogue search only,
-run it without a `.env` file or account environment variables.
-
-Test the JSON API from another terminal.
-
-```sh
-curl 'http://127.0.0.1:8080/api/products?q=piens&limit=3'
-```
-
-| Method | Path |
-| --- | --- |
-| GET | `/api/products?q=piens`, `/api/products/{id}` |
-| GET, POST, DELETE | `/api/cart` |
-| DELETE | `/api/cart/{id}` |
-| POST | `/api/cart/save`, `/api/cart/repeating` |
-| GET | `/api/orders?limit=5`, `/api/orders/{id}` |
-| POST | `/api/orders/{id}/reorder` |
-
-For **ChatGPT**, use the [custom MCP connection guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
-if your workspace allows it.
-
-1. Run the server without a Barbora session. Set `BARBORA_PUBLIC_HOST` to your
-   proxy hostname, e.g. `groceries.example.com`. The default `BARBORA_BIND` is
-   `127.0.0.1:8080`.
-2. Forward only `/mcp` through an HTTPS proxy with streaming enabled and rate
-   limits, or use a Secure MCP Tunnel. Keep the JSON API local.
-3. Connect `https://groceries.example.com/mcp` or select your tunnel.
-   In a new chat, select the connection and ask for the cheapest milk per litre.
-
-The public demo has no authentication. Use local Codex for private shopping.
-Shared accounts and per-user OAuth are outside this release.
+To connect from a remote client, deploy behind HTTPS and route the same
+`/mcp` endpoint to the container. Use a client that supports Streamable HTTP
+and bearer authentication. Set `BARBORA_PUBLIC_HOST` to the proxy hostname.
 
 ## Development
 
 - `src/barbora/` handles catalogue, cart, order and session requests.
-- `src/transport/` exposes those operations over MCP and HTTP.
+- `src/transport/` serves the MCP tools over stdio and HTTP.
 - `src/config.rs` reads environment settings and validates server startup.
 - `tests/` holds tests and fixtures.
 

@@ -4,10 +4,7 @@ mod catalog;
 mod orders;
 mod session;
 
-pub use basket::Basket;
 pub use cart::Cart;
-pub use catalog::Product;
-pub use orders::{Detail, Order};
 pub use session::{Credentials, Session};
 
 use reqwest::Client;
