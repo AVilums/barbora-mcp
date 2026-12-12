@@ -4,38 +4,37 @@ Plan meals, compare unit prices and save baskets on [Barbora Latvia](https://bar
 This unofficial Rust server supports local MCP over stdio, Streamable HTTP and
 a JSON API. You review the basket and check out on Barbora.
 
-## Start with Codex
+## Local setup
 
-From the repository root with stable Rust and the Codex CLI installed, run
+Install the binary and create a private `.env` file.
 
 ```sh
 cargo install --locked --path .
-barbora-mcp login
-./scripts/barbora-codex
+cp .env.example .env
 ```
 
-Use your **Barbora password**. If you registered with Google, set one through
-[password recovery](https://barbora.lv/login). Login verifies cart access before
-saving credentials in the OS keyring. Linux requires a running Secret Service
-such as GNOME Keyring.
+Edit `.env` with your Barbora email and password. If you registered with
+Google, set a Barbora password through [password recovery](https://barbora.lv/login).
+Keep `.env` on your own machine. It is ignored by git. Check the connection with
+`barbora-mcp status` from the repository directory. This reads the cart without
+changing it.
 
-> Plan seven easy dinners for two under €100. Include recipes, skip mushrooms
-> and seed oils, and save the basket as “weekly-dinners-1.0”.
-
-For everyday use with plain `codex`, add or update this section in
-`~/.codex/config.toml` and restart Codex. The last line gives Linux clients
-access to the desktop keyring.
+To use plain Codex from any directory, add this to `~/.codex/config.toml`.
+Replace `/absolute/path/to` with the actual location of this repository.
 
 ```toml
 [mcp_servers.barbora]
 command = "barbora-mcp"
-args = ["account"]
-env_vars = ["DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"]
+args = ["--env-file", "/absolute/path/to/barbora-mcp/.env", "account"]
 ```
 
-Run `barbora-mcp status` to test the saved login, `barbora-mcp logout` to clear it,
-or `barbora-mcp --help` for all commands. Restart clients after changing credentials.
-For catalogue-only use, run `codex mcp add barbora -- barbora-mcp` without login.
+Restart Codex, then try “Show my Barbora cart.” The `account` command also
+supports the previous OS keyring login when no credentials are in `.env`.
+`barbora-mcp --env-file /path/to/.env status` checks a file from any directory.
+Environment variables take precedence over values in the file.
+
+> Plan seven easy dinners for two under €100. Include recipes, skip mushrooms
+> and seed oils, and save the basket as “weekly-dinners-1.0”.
 
 ## Tools
 
@@ -67,36 +66,31 @@ Use the product’s order unit, minimum and step for weighted items.
 - Catalogue prices use the public shop. Check your account cart for availability,
   loyalty pricing and the final total.
 
-## Private HTTP and Docker
+## Docker Compose
 
-Supply `BARBORA_EMAIL` and `BARBORA_PASSWORD` through your deployment's
-secret manager. These variables also work in default stdio mode. Private
-HTTP requires a separate random `BARBORA_ACCESS_KEY` of at least 32 ASCII
-characters. Every request needs `Authorization: Bearer <access key>`.
-Each server shares one account across all authorized clients.
-
-The server signs in on the first account request, keeps session cookies in
-memory and retries once after HTTP 401 or 403.
-
-With those three variables exported, run
+Use the same `.env` file. Add a random `BARBORA_ACCESS_KEY`, then start the
+service.
 
 ```sh
-docker build -t barbora-mcp .
-docker run --rm -p 127.0.0.1:8080:8080 \
-  -e BARBORA_EMAIL -e BARBORA_PASSWORD -e BARBORA_ACCESS_KEY barbora-mcp
+openssl rand -hex 32  # copy the result into BARBORA_ACCESS_KEY in .env
+docker compose up --build -d
+```
+
+The MCP endpoint is `http://127.0.0.1:8080/mcp`. Requests must include
+`Authorization: Bearer <BARBORA_ACCESS_KEY>`. The JSON API uses the same key.
+The server signs in on the first account request, keeps the Barbora session
+in memory and renews it after expiry. One instance serves one account.
+
+```sh
+docker compose logs -f
+docker compose down
 ```
 
 ## HTTP and ChatGPT
 
-Start without account credentials for a catalogue demo. Pick either command.
-
-```sh
-barbora-mcp serve
-
-# Or build and run with Docker
-docker build -t barbora-mcp .
-docker run --rm -p 127.0.0.1:8080:8080 barbora-mcp
-```
+For a local HTTP server without Docker, run `barbora-mcp serve` from this
+repository. It loads `.env` automatically. To use public catalogue search only,
+run it without a `.env` file or account environment variables.
 
 Test the JSON API from another terminal.
 

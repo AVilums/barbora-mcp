@@ -26,5 +26,6 @@ rustc-ice-*.txt
 # Private browser and account data
 .env
 .env.*
+!.env.example
 *.har
 barbora-session*.json
