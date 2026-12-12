@@ -19,7 +19,7 @@ type ApiResult<T> = Result<Json<T>, Error>;
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let status = match self {
-            Error::Auth => StatusCode::UNAUTHORIZED,
+            Error::NotConfigured | Error::Auth => StatusCode::UNAUTHORIZED,
             Error::Invalid(_) => StatusCode::BAD_REQUEST,
             Error::Missing(_) => StatusCode::NOT_FOUND,
             Error::Store(_) => StatusCode::BAD_GATEWAY,
@@ -49,12 +49,15 @@ async fn cart(
     barbora.cart(input).await.map(Json)
 }
 
-pub fn router(barbora: Barbora) -> Result<Router, Box<dyn std::error::Error>> {
-    let private = barbora.session.is_some();
+pub(super) fn router(
+    barbora: Barbora,
+    public_host: Option<&str>,
+    access_key: Option<&str>,
+) -> Router {
     let tools = Tools(barbora.clone());
     let mut config = StreamableHttpServerConfig::default();
-    if let Ok(host) = std::env::var("BARBORA_PUBLIC_HOST") {
-        config = config.with_allowed_hosts(["localhost", "127.0.0.1", "::1", &host]);
+    if let Some(host) = public_host {
+        config = config.with_allowed_hosts(["localhost", "127.0.0.1", "::1", host]);
     }
     let service = StreamableHttpService::new(
         move || Ok(tools.clone()),
@@ -73,7 +76,10 @@ pub fn router(barbora: Barbora) -> Result<Router, Box<dyn std::error::Error>> {
         .route("/api/orders/{id}", get(detail))
         .route("/api/orders/{id}/reorder", post(reorder))
         .with_state(barbora);
-    if private { protect(app) } else { Ok(app) }
+    match access_key {
+        Some(key) => protect(app, key),
+        None => app,
+    }
 }
 
 async fn view(State(b): State<Barbora>) -> ApiResult<Basket> {
@@ -117,20 +123,9 @@ async fn reorder(State(b): State<Barbora>, Path(id): Path<String>) -> ApiResult<
     b.account()?.reorder(&id).await.map(Json)
 }
 
-fn protect(app: Router) -> Result<Router, Box<dyn std::error::Error>> {
-    let key = std::env::var("BARBORA_ACCESS_KEY").unwrap_or_default();
-    if key.len() < 32
-        || key.contains(char::is_whitespace)
-        || !key.is_ascii()
-        || Some(&key) == std::env::var("BARBORA_PASSWORD").ok().as_ref()
-    {
-        return Err(
-            "Private HTTP mode needs a separate random BARBORA_ACCESS_KEY (32+ ASCII characters)"
-                .into(),
-        );
-    }
+fn protect(app: Router, key: &str) -> Router {
     let expected = format!("Bearer {key}");
-    Ok(app.layer(axum::middleware::from_fn(
+    app.layer(axum::middleware::from_fn(
         move |request: axum::extract::Request, next: axum::middleware::Next| {
             use subtle::ConstantTimeEq;
             let authorized = request
@@ -145,5 +140,5 @@ fn protect(app: Router) -> Result<Router, Box<dyn std::error::Error>> {
                 }
             }
         },
-    )))
+    ))
 }

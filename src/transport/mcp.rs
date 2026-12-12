@@ -1,10 +1,10 @@
 use super::input::{Frequency, Recent, SaveCart, Search};
 use crate::barbora::{Barbora, Cart, Error, Session};
 use rmcp::{
-    ErrorData,
+    ErrorData, ServerHandler,
     handler::server::wrapper::Parameters,
-    model::{CallToolResult, ContentBlock},
-    tool, tool_router,
+    model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig},
+    tool, tool_handler, tool_router,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -36,7 +36,22 @@ fn reply<T: Serialize>(result: Result<T, Error>) -> Result<CallToolResult, Error
     }
 }
 
-#[tool_router(server_handler)]
+#[tool_handler]
+impl ServerHandler for Tools {
+    fn get_info(&self) -> ServerConfig {
+        let config = ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new(
+                "barbora-mcp",
+                env!("CARGO_PKG_VERSION"),
+            ));
+        match self.0.account() {
+            Ok(_) => config,
+            Err(error) => config.with_instructions(error.to_string()),
+        }
+    }
+}
+
+#[tool_router]
 impl Tools {
     fn session(&self) -> Result<&Session, ErrorData> {
         self.0

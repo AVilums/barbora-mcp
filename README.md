@@ -25,13 +25,13 @@ Replace `/absolute/path/to` with the actual location of this repository.
 ```toml
 [mcp_servers.barbora]
 command = "barbora-mcp"
-args = ["--env-file", "/absolute/path/to/barbora-mcp/.env", "account"]
+args = ["--env-file", "/absolute/path/to/barbora-mcp/.env"]
 ```
 
-Restart Codex, then try “Show my Barbora cart.” The `account` command also
-supports the previous OS keyring login when no credentials are in `.env`.
-`barbora-mcp --env-file /path/to/.env status` checks a file from any directory.
-Environment variables take precedence over values in the file.
+Restart Codex, then try “Show my Barbora cart.” If no credentials are
+configured, the MCP gives setup instructions and still supports catalogue
+search. Use `barbora-mcp --env-file /path/to/.env status` to check a file
+from any directory. Environment variables take precedence over file values.
 
 > Plan seven easy dinners for two under €100. Include recipes, skip mushrooms
 > and seed oils, and save the basket as “weekly-dinners-1.0”.
@@ -122,6 +122,12 @@ The public demo has no authentication. Use local Codex for private shopping.
 Shared accounts and per-user OAuth are outside this release.
 
 ## Development
+
+- `src/barbora/` handles catalogue, cart, order and session requests.
+- `src/transport/` exposes those operations over MCP and HTTP.
+- `src/config.rs` reads environment settings and validates server startup.
+- `tests/` holds tests and fixtures.
+
 
 ```sh
 cargo fmt --all -- --check

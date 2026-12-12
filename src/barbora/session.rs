@@ -1,9 +1,13 @@
 use super::{Error, SITE};
-use crate::login::Credentials;
 use reqwest::{Client, Method, Response};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use tokio::sync::Mutex;
+
+pub struct Credentials {
+    pub email: String,
+    pub password: String,
+}
 
 pub struct Session {
     credentials: Credentials,

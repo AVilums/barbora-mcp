@@ -1,8 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-
-exec codex -c 'mcp_servers.barbora-private.enabled=false' \
-    -c 'mcp_servers.barbora.env_vars=["DBUS_SESSION_BUS_ADDRESS","XDG_RUNTIME_DIR"]' \
-    -c 'mcp_servers.barbora.enabled=true' \
-    -c 'mcp_servers.barbora.command="barbora-mcp"' \
-    -c 'mcp_servers.barbora.args=["account"]' "$@"
