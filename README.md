@@ -1,8 +1,11 @@
 # barbora-mcp
 
-Plan meals, compare unit prices and save baskets on [Barbora Latvia](https://barbora.lv).
-This unofficial Rust server supports local MCP over stdio, Streamable HTTP and
-a JSON API. You review the basket and check out on Barbora.
+Agentic interaction with products and carts on: [Barbora Latvia](https://barbora.lv).
+Unofficial, for personal use.
+
+Supports local MCP, Streamable HTTP and a JSON API.
+
+No automated checkouts. Plan meals, compare products and prepare carts (or save them).
 
 ## Local setup
 
@@ -15,11 +18,9 @@ cp .env.example .env
 
 Edit `.env` with your Barbora email and password. If you registered with
 Google, set a Barbora password through [password recovery](https://barbora.lv/login).
-Keep `.env` on your own machine. It is ignored by git. Check the connection with
-`barbora-mcp status` from the repository directory. This reads the cart without
-changing it.
+Check the connection with `barbora-mcp status` from the repository directory. It reads the cart without changing it.
 
-To use plain Codex from any directory, add this to `~/.codex/config.toml`.
+To use plain Codex (similar to other CLIs) from any directory, add this to `~/.codex/config.toml`.
 Replace `/absolute/path/to` with the actual location of this repository.
 
 ```toml
