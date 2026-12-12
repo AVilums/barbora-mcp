@@ -42,34 +42,32 @@ pub fn valid_id(s: &str) -> bool {
     s.len() == 18 && s.bytes().all(|b| b.is_ascii_digit())
 }
 
-fn parse(html: &str) -> Result<Vec<Product>, Error> {
-    let unknown = || Error::Store("Unrecognized Barbora search page".into());
-    let (_, state) = html
-        .split_once("window.__remixContext = ")
-        .ok_or_else(unknown)?;
-    let state: Value = serde_json::Deserializer::from_str(state)
-        .into_iter()
-        .next()
-        .ok_or_else(unknown)?
-        .map_err(|_| unknown())?;
-    let queries = state
-        .pointer("/state/loaderData/routes~1($lang)._._main_layout.search/dehydratedState/queries")
-        .and_then(Value::as_array)
-        .ok_or_else(unknown)?;
-    let data = queries
+fn storefront_product(mut product: Product) -> Option<Product> {
+    let slug = &product.url;
+    if !valid_id(&product.id)
+        || slug.is_empty()
+        || matches!(slug.as_str(), "." | "..")
+        || slug.contains(['/', '\\', '?', '#'])
+        || slug.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return None;
+    }
+    product.url = format!("{SITE}/p/{slug}");
+    Some(product)
+}
+
+fn parse_search(data: &Value) -> Result<Vec<Product>, Error> {
+    let rows = data["inventories"]
+        .as_array()
+        .ok_or_else(|| Error::Store("Unrecognized Barbora search response".into()))?;
+    let products: Vec<_> = rows
         .iter()
-        .find(|q| {
-            q.pointer("/queryKey/0/_id").and_then(Value::as_str) == Some("searchConstructorSearch")
-        })
-        .and_then(|q| q.pointer("/state/data/inventories"))
-        .ok_or_else(unknown)?;
-    let mut products = Vec::<Product>::deserialize(data)
-        .map_err(|e| Error::Store(format!("Unexpected Barbora inventory: {e}")))?;
-    for p in &mut products {
-        if !valid_id(&p.id) || p.url.is_empty() || p.url.contains(['/', '?', '#']) {
-            return Err(unknown());
-        }
-        p.url = format!("{SITE}/p/{}", p.url);
+        .filter_map(|row| Product::deserialize(row).ok().and_then(storefront_product))
+        .collect();
+    if products.is_empty() && !rows.is_empty() {
+        return Err(Error::Store(
+            "Barbora search returned no readable products".into(),
+        ));
     }
     Ok(products)
 }
@@ -84,16 +82,21 @@ impl Barbora {
             return Err(Error::Invalid("Enter a query of 1–160 characters".into()));
         }
         let failed = |e: reqwest::Error| Error::Store(format!("Barbora search failed: {e}"));
-        let response = self
+        let data = self
             .client
-            .get(format!("{SITE}/search"))
-            .query(&[("q", q)])
+            .get(format!("{SITE}/proxy/api/v1/search/constructor/search"))
+            .header("x-target", "")
+            // Fetch the storefront's first page so bad records do not use up the caller's limit.
+            .query(&[("SearchText", q), ("Offset", "0"), ("Limit", "60")])
             .send()
             .await
             .map_err(failed)?
             .error_for_status()
+            .map_err(failed)?
+            .json()
+            .await
             .map_err(failed)?;
-        let mut products = parse(&response.text().await.map_err(failed)?)?;
+        let mut products = parse_search(&data)?;
         products.truncate(limit);
         Ok(products)
     }
@@ -104,11 +107,27 @@ impl Barbora {
                 "Expected an 18-digit product ID, including leading zeroes".into(),
             ));
         }
-        self.search(id, 60)
-            .await?
-            .into_iter()
-            .find(|p| p.id == id)
-            .ok_or_else(|| Error::Missing(format!("Product {id} unavailable in search")))
+        let failed =
+            |e: reqwest::Error| Error::Store(format!("Barbora product lookup failed: {e}"));
+        let response = self
+            .client
+            .get(format!("{SITE}/proxy/api/v1/product/{id}"))
+            .header("x-target", "")
+            .send()
+            .await
+            .map_err(failed)?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Err(Error::Missing(format!("Product {id} not found")));
+        }
+        let product = response
+            .error_for_status()
+            .map_err(failed)?
+            .json()
+            .await
+            .map_err(failed)?;
+        storefront_product(product)
+            .filter(|product| product.id == id)
+            .ok_or_else(|| Error::Store(format!("Unexpected Barbora response for product {id}")))
     }
 }
 

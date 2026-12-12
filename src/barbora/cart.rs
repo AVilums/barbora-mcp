@@ -2,6 +2,7 @@ use super::{
     Barbora, Error,
     catalog::{Unit, valid_id},
 };
+use futures_util::{TryStreamExt, stream};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -67,15 +68,17 @@ impl Barbora {
                 ));
             }
         }
-        for item in &items {
-            let product = self.product(&item.id).await?;
-            if product.status != "active" {
-                return Err(Error::Invalid(format!("{} is unavailable", product.title)));
-            }
-            validate_qty(item.quantity, &product.unit).map_err(|error| {
-                Error::Invalid(format!("{} ({}) — {error}", product.title, item.id))
-            })?;
-        }
+        stream::iter(items.iter().map(Ok))
+            .try_for_each_concurrent(4, |item| async move {
+                let product = self.product(&item.id).await?;
+                if product.status != "active" {
+                    return Err(Error::Invalid(format!("{} is unavailable", product.title)));
+                }
+                validate_qty(item.quantity, &product.unit).map_err(|error| {
+                    Error::Invalid(format!("{} ({}) — {error}", product.title, item.id))
+                })
+            })
+            .await?;
         session.apply(items).await
     }
 }
