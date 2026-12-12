@@ -1,5 +1,5 @@
 use super::{
-    Barbora, Error, Product, SITE,
+    Barbora, Error,
     catalog::{Unit, valid_id},
 };
 use schemars::JsonSchema;
@@ -43,6 +43,7 @@ fn validate_qty(q: f64, unit: &Unit) -> Result<(), Error> {
 
 impl Barbora {
     pub async fn cart(&self, cart: Cart) -> Result<serde_json::Value, Error> {
+        let session = self.account()?;
         let items = match (cart.id, cart.quantity, cart.items) {
             (Some(id), quantity, None) => vec![Change {
                 id,
@@ -66,7 +67,6 @@ impl Barbora {
                 ));
             }
         }
-        let mut lines = Vec::new();
         for item in &items {
             let product = self.product(&item.id).await?;
             if product.status != "active" {
@@ -75,39 +75,9 @@ impl Barbora {
             validate_qty(item.quantity, &product.unit).map_err(|error| {
                 Error::Invalid(format!("{} ({}) — {error}", product.title, item.id))
             })?;
-            if self.session.is_none() {
-                lines.push((product, item.quantity));
-            }
         }
-        match &self.session {
-            Some(session) => session.apply(items).await,
-            None => Ok(browser_steps(lines)),
-        }
+        session.apply(items).await
     }
-}
-
-fn browser_steps(products: Vec<(Product, f64)>) -> serde_json::Value {
-    use serde_json::json;
-    let mut lines = Vec::new();
-    let mut expected = Vec::new();
-    for (product, quantity) in products {
-        expected.push(json!([product.id, product.url, quantity]));
-        let args = json!([product.id, quantity]);
-        lines.push(json!({
-            "tab_url": format!("{SITE}/search?q={}", product.id),
-            "id": product.id,
-            "title": product.title,
-            "quantity": quantity,
-            "unit": product.unit.r#type,
-            "browser_function": format!("async () => ({}) (...{args})",include_str!("../browser/browser-cart.js").trim())
-        }));
-    }
-    json!({
-        "lines":lines,
-        "verify_function":format!("() => ({})({})",include_str!("../browser/verify-cart.js").trim(),json!(expected)),
-        "cart_url":format!("{SITE}/cart"),
-        "instructions": "Use one shopper tab. For each line open tab_url, wait for the shop and run browser_function. Stop on errors and report earlier changes. Let the shopper resolve prompts. Open cart_url and run verify_function. Report mismatches and total. Without verification report pending. Leave checkout to the shopper."
-    })
 }
 
 #[cfg(test)]

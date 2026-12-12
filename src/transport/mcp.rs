@@ -67,7 +67,7 @@ impl Tools {
     }
 
     #[tool(
-        description = "Set final quantities in the shopper's Barbora cart. Signed-in mode applies directly. For guest responses execute the browser steps. Report success only when verified is true."
+        description = "Set final quantities in the signed-in Barbora cart. Report success only when verified is true."
     )]
     async fn add_to_cart(
         &self,

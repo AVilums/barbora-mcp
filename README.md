@@ -43,7 +43,7 @@ For catalogue-only use, run `codex mcp add barbora -- barbora-mcp` without login
 | --- | --- | --- |
 | `search_products` | Search by `q` or `query`, with optional `limit` up to 60 | No |
 | `get_product` | Look up one 18-digit product `id` | No |
-| `add_to_cart` | Set a final quantity by `id` or send up to 30 distinct `items` | Optional |
+| `add_to_cart` | Set a final quantity by `id` or send up to 30 distinct `items` | Yes |
 | `save_cart` | Save the current basket under a new `name` | Yes |
 | `view_cart` | Show items, availability, fees and total | Yes |
 | `remove_from_cart` | Remove a line by product `id` | Yes |
@@ -60,10 +60,8 @@ Use the product’s order unit, minimum and step for weighted items.
 {"items":[{"id":"000000000000117516","quantity":2}]}
 ```
 
-- With a session, writes go directly to Barbora. Check `verified`, `errors`,
+- Cart updates require sign-in. Check `verified`, `errors`,
   `unconfirmed` and `outOfStock` after a batch. Earlier changes can persist if a later item fails.
-- Without a session, `add_to_cart` returns browser steps. A separate browser tool
-  must run them in the same shopper tab and verify the cart. Until then the update is pending.
 - Reorders use exact historical products and preserve unrelated lines. Recurring
   items use the most recent quantity. There are no automatic substitutions.
 - Catalogue prices use the public shop. Check your account cart for availability,

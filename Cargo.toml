@@ -3,7 +3,7 @@ name = "barbora-mcp"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Barbora Latvia grocery search and browser cart tools for MCP clients"
+description = "Barbora Latvia grocery search, cart and order tools for MCP clients"
 
 [dependencies]
 axum = "0.8"
