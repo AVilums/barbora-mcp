@@ -50,8 +50,6 @@ from any directory. Environment variables take precedence over file values.
 | `empty_cart` | Remove all lines | Yes |
 | `list_orders` | List recent orders, default 5 and maximum 50 | Yes |
 | `get_order` | Read purchases by `orderId` | Yes |
-| `reorder_into_cart` | Restore quantities from one `orderId` | Yes |
-| `add_repeating_items` | Add products bought in at least `minFrequency` (0.8) of the last `orderCount` (10) orders | Yes |
 
 **Cart quantities are absolute.** Sending the example twice leaves two cartons.
 Use the product’s order unit, minimum and step for weighted items.
@@ -62,8 +60,6 @@ Use the product’s order unit, minimum and step for weighted items.
 
 - Cart updates require sign-in. Check `verified`, `errors`,
   `unconfirmed` and `outOfStock` after a batch. Earlier changes can persist if a later item fails.
-- Reorders use exact historical products and preserve unrelated lines. Recurring
-  items use the most recent quantity. There are no automatic substitutions.
 - Catalogue prices use the public shop. Check your account cart for availability,
   loyalty pricing and the final total.
 

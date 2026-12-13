@@ -1,4 +1,5 @@
 use super::*;
+use crate::barbora::cart::Change;
 use axum::{
     Json, Router,
     routing::{get, post},
@@ -74,7 +75,7 @@ async fn renews_once_and_rejects_bad_credentials() {
 }
 
 #[tokio::test]
-async fn rebuilds_basket_and_cleans_up_only_new_inactive_lines() {
+async fn cleans_up_only_new_inactive_lines() {
     let milk = "000000000000117516";
     let fruit = "000000000000117517";
     let old = json!({"id":"000000000000117518","status":"inactive","title":"Bread","quantity":1});
@@ -82,8 +83,6 @@ async fn rebuilds_basket_and_cleans_up_only_new_inactive_lines() {
     let view = cart.clone();
     let add = cart.clone();
     let remove = cart.clone();
-    let older = Arc::new(tokio::sync::Notify::new());
-    let ready = older.clone();
     let app = Router::new()
         .route(
             "/auth/login",
@@ -91,31 +90,6 @@ async fn rebuilds_basket_and_cleans_up_only_new_inactive_lines() {
                 assert_eq!(body["email"], "test@example.invalid");
                 assert_eq!(body["password"], "fixture");
                 [("set-cookie", ".BRBAUTH=fixture; Path=/; HttpOnly")]
-            }),
-        )
-        .route(
-            "/order/list",
-            post(|| async { Json(json!({"items":[{"id":42},{"id":41}]})) }),
-        )
-        .route(
-            "/order/42/history-summary",
-            get(move || async move {
-                ready.notified().await;
-                Json(json!({"id":"42","items":[
-                    {"id":milk,"name":"Milk","quantity":2},
-                    {"id":fruit,"name":"Fruit","quantity":1},
-                    {"id":"000000000000009170","name":"Fee","quantity":1}
-                ]}))
-            }),
-        )
-        .route(
-            "/order/41/history-summary",
-            get(move || async move {
-                older.notify_one();
-                Json(json!({"id":"41","items":[
-                    {"id":milk,"name":"Milk","quantity":1},
-                    {"id":fruit,"name":"Fruit","quantity":1}
-                ]}))
             }),
         )
         .route(
@@ -143,9 +117,20 @@ async fn rebuilds_basket_and_cleans_up_only_new_inactive_lines() {
             }),
         );
     let (session, server) = mock_session(app).await;
-    let response = session.repeating(5, 0.8).await.unwrap();
+    let result = session
+        .apply(vec![
+            Change {
+                id: milk.into(),
+                quantity: 2.0,
+            },
+            Change {
+                id: fruit.into(),
+                quantity: 1.0,
+            },
+        ])
+        .await
+        .unwrap();
     server.abort();
-    let result = &response["result"];
     assert_eq!(result["processed"], 2);
     assert_eq!(result["verified"], false);
     assert_eq!(result["outOfStock"], json!([fruit]));
@@ -158,7 +143,6 @@ async fn rebuilds_basket_and_cleans_up_only_new_inactive_lines() {
 
 #[tokio::test]
 async fn skips_unchanged_lines_and_reports_partial_failure() {
-    use crate::barbora::cart::Change;
     use std::sync::atomic::{AtomicUsize, Ordering};
     let reads = Arc::new(AtomicUsize::new(0));
     let count = reads.clone();
@@ -189,5 +173,30 @@ async fn skips_unchanged_lines_and_reports_partial_failure() {
     assert_eq!(partial["verified"], false);
     assert_eq!(partial["unconfirmed"], json!(["b", "c"]));
     assert_eq!(reads.load(Ordering::Relaxed), 3);
+    server.abort();
+}
+
+#[tokio::test]
+async fn reads_order_history_without_fees() {
+    let app = Router::new()
+        .route(
+            "/order/list",
+            post(|| async { Json(json!({"items":[{"id":42}]})) }),
+        )
+        .route(
+            "/order/42/history-summary",
+            get(|| async {
+                Json(json!({"id":"42","items":[
+                    {"id":"000000000000117516","name":"Milk","quantity":2},
+                    {"id":"000000000000009170","name":"Fee","quantity":1}
+                ]}))
+            }),
+        );
+    let (session, server) = mock_session(app).await;
+    *session.client.lock().await = Some(Arc::new(Client::new()));
+    let orders = session.orders(5).await.unwrap();
+    let detail = session.detail(&orders[0].id).await.unwrap();
+    assert_eq!(detail.items.len(), 1);
+    assert_eq!(detail.items[0].name, "Milk");
     server.abort();
 }

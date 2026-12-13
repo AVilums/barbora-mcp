@@ -1,4 +1,4 @@
-use super::input::{Frequency, Lookup, OrderId, Recent, SaveCart, Search};
+use super::input::{Lookup, OrderId, Recent, SaveCart, Search};
 use crate::barbora::{Barbora, Cart, Error, Session};
 use rmcp::{
     ErrorData, ServerHandler,
@@ -134,30 +134,5 @@ impl Tools {
         Parameters(input): Parameters<OrderId>,
     ) -> Result<CallToolResult, ErrorData> {
         reply(self.session()?.detail(&input.order_id).await)
-    }
-
-    #[tool(description = "Set quantities from one past order. Preserve unrelated products.")]
-    async fn reorder_into_cart(
-        &self,
-        Parameters(input): Parameters<OrderId>,
-    ) -> Result<CallToolResult, ErrorData> {
-        reply(self.session()?.reorder(&input.order_id).await)
-    }
-
-    #[tool(
-        description = "Set products appearing in at least minFrequency of the latest orderCount orders. Defaults to 0.8 and 10."
-    )]
-    async fn add_repeating_items(
-        &self,
-        Parameters(input): Parameters<Frequency>,
-    ) -> Result<CallToolResult, ErrorData> {
-        reply(
-            self.session()?
-                .repeating(
-                    input.order_count.unwrap_or(10),
-                    input.min_frequency.unwrap_or(0.8),
-                )
-                .await,
-        )
     }
 }

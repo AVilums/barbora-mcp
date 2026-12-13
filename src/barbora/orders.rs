@@ -1,9 +1,7 @@
-use super::{Error, Session, cart::Change, catalog::valid_id};
-use futures_util::{StreamExt, TryStreamExt, stream};
+use super::{Error, Session, catalog::valid_id};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashSet};
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -103,50 +101,4 @@ impl Session {
         });
         Ok(order)
     }
-
-    pub async fn reorder(&self, id: &str) -> Result<Value, Error> {
-        let order = self.detail(id).await?;
-        self.apply(staples(&[order], 1.0)).await
-    }
-
-    pub async fn repeating(&self, count: usize, frequency: f64) -> Result<Value, Error> {
-        if !(0.1..=1.0).contains(&frequency) {
-            return Err(Error::Invalid("minFrequency must be 0.1–1".into()));
-        }
-        let orders = self.orders(count).await?;
-        let history: Vec<_> = stream::iter(orders)
-            .map(|order| async move { self.detail(&order.id).await })
-            .buffered(4) // Preserve newest-first order for quantities.
-            .try_collect()
-            .await?;
-        let changes = staples(&history, frequency);
-        let result = self.apply(changes).await?;
-        Ok(json!({"ordersAnalyzed":history.len(),"minFrequency":frequency,"result":result}))
-    }
 }
-
-// History is newest first. Count a product once per order and keep its latest quantity.
-fn staples(history: &[Detail], frequency: f64) -> Vec<Change> {
-    let mut products = BTreeMap::new();
-    for order in history {
-        let mut seen = HashSet::new();
-        for item in &order.items {
-            if seen.insert(&item.id) {
-                let pair = products.entry(&item.id).or_insert((item.quantity, 0usize));
-                pair.1 += 1;
-            }
-        }
-    }
-    products
-        .into_iter()
-        .filter(|(_, (_, n))| *n as f64 / history.len() as f64 >= frequency)
-        .map(|(id, (quantity, _))| Change {
-            id: id.clone(),
-            quantity,
-        })
-        .collect()
-}
-
-#[cfg(test)]
-#[path = "../../tests/unit/orders.rs"]
-mod tests;
