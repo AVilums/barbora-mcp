@@ -73,18 +73,21 @@ fn parse_search(site: &str, data: &Value) -> Result<Vec<Product>, Error> {
 }
 
 impl Barbora {
-    fn search_request(&self, q: &str, limit: usize) -> reqwest::RequestBuilder {
+    async fn catalog_get(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+    ) -> Result<reqwest::Response, Error> {
+        if let Some(session) = &self.session {
+            return session.fetch(reqwest::Method::GET, path, query, None).await;
+        }
         self.client
-            .get(format!(
-                "{}/proxy/api/v1/search/constructor/search",
-                self.site
-            ))
+            .get(format!("{}/proxy/api/v1/{path}", self.site))
             .header("x-target", "")
-            .query(&[
-                ("SearchText", q),
-                ("Offset", "0"),
-                ("Limit", &limit.to_string()),
-            ])
+            .query(query)
+            .send()
+            .await
+            .map_err(|_| Error::Store("Cannot reach Barbora catalogue".into()))
     }
 
     pub async fn search(&self, q: &str, limit: usize) -> Result<Vec<Product>, Error> {
@@ -97,10 +100,15 @@ impl Barbora {
         }
         let failed = |e: reqwest::Error| Error::Store(format!("Barbora search failed: {e}"));
         let data = self
-            .search_request(q, limit)
-            .send()
-            .await
-            .map_err(failed)?
+            .catalog_get(
+                "search/constructor/search",
+                &[
+                    ("SearchText", q),
+                    ("Offset", "0"),
+                    ("Limit", &limit.to_string()),
+                ],
+            )
+            .await?
             .error_for_status()
             .map_err(failed)?
             .json()
@@ -119,13 +127,7 @@ impl Barbora {
         }
         let failed =
             |e: reqwest::Error| Error::Store(format!("Barbora product lookup failed: {e}"));
-        let response = self
-            .client
-            .get(format!("{}/proxy/api/v1/product/{id}", self.site))
-            .header("x-target", "")
-            .send()
-            .await
-            .map_err(failed)?;
+        let response = self.catalog_get(&format!("product/{id}"), &[]).await?;
         if response.status() == reqwest::StatusCode::NOT_FOUND {
             return Err(Error::Store(format!("Product {id} not found")));
         }

@@ -71,24 +71,41 @@ impl Session {
         Ok(client)
     }
 
-    async fn send(
+    pub(super) async fn fetch(
         &self,
-        client: &Client,
         method: Method,
         path: &str,
+        query: &[(&str, &str)],
         body: Option<&Value>,
     ) -> Result<Response, Error> {
-        let mut req = client
-            .request(method, format!("{}/{path}", self.base))
-            .header("x-target", "")
-            .header("Origin", self.site)
-            .header("Referer", format!("{}/cart", self.site));
-        if let Some(data) = body {
-            req = req.json(data);
-        }
-        req.send().await.map_err(|_| {
+        let send = |client: &Client| {
+            let mut req = client
+                .request(method.clone(), format!("{}/{path}", self.base))
+                .query(query)
+                .header("x-target", "")
+                .header("Origin", self.site)
+                .header("Referer", format!("{}/cart", self.site));
+            if let Some(data) = body {
+                req = req.json(data);
+            }
+            req.send()
+        };
+        let failed = |_| {
             Error::Store("Barbora connection failed. Check cart before retrying a change.".into())
-        })
+        };
+        let client = self.authenticated(None).await?;
+        let mut res = send(&client).await.map_err(failed)?;
+        if matches!(res.status().as_u16(), 401 | 403) {
+            let refreshed = self.authenticated(Some(&client)).await?;
+            res = send(&refreshed).await.map_err(failed)?;
+        }
+        match res.status().as_u16() {
+            401 | 403 => Err(Error::Auth),
+            429 => Err(Error::Store(
+                "Barbora rate limit reached. Try again later.".into(),
+            )),
+            _ => Ok(res),
+        }
     }
 
     pub async fn request(
@@ -97,14 +114,7 @@ impl Session {
         path: &str,
         body: Option<Value>,
     ) -> Result<Value, Error> {
-        let client = self.authenticated(None).await?;
-        let mut res = self
-            .send(&client, method.clone(), path, body.as_ref())
-            .await?;
-        if matches!(res.status().as_u16(), 401 | 403) {
-            let refreshed = self.authenticated(Some(&client)).await?;
-            res = self.send(&refreshed, method, path, body.as_ref()).await?;
-        }
+        let res = self.fetch(method, path, &[], body.as_ref()).await?;
         match res.status().as_u16() {
             204 => Ok(Value::Null),
             200..=299 => {
@@ -118,10 +128,6 @@ impl Session {
                 serde_json::from_slice(&bytes)
                     .map_err(|_| Error::Store("Expected JSON from Barbora".into()))
             }
-            401 | 403 => Err(Error::Auth),
-            429 => Err(Error::Store(
-                "Barbora rate limit reached. Try again later.".into(),
-            )),
             status => Err(Error::Store(format!("Barbora returned HTTP {status}"))),
         }
     }

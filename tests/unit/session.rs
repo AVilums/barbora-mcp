@@ -71,6 +71,9 @@ async fn renews_once_and_rejects_bad_credentials() {
         Err(Error::Auth)
     ));
     assert_eq!(count.load(Ordering::SeqCst), 3);
+    let mut store = crate::barbora::Barbora::new("http://127.0.0.1:1", None).unwrap();
+    store.session = Some(Arc::new(session));
+    assert!(matches!(store.search("piens", 1).await, Err(Error::Auth)));
     server.abort();
 }
 
@@ -198,5 +201,63 @@ async fn reads_order_history_without_fees() {
     let detail = session.detail(&orders[0].id).await.unwrap();
     assert_eq!(detail.items.len(), 1);
     assert_eq!(detail.items[0].name, "Milk");
+    server.abort();
+}
+
+#[tokio::test]
+async fn catalog_and_cart_share_store_and_quantity_rules() {
+    use crate::barbora::Barbora;
+    use axum::http::{HeaderMap, Uri};
+
+    let id = "000000000001120592";
+    let unavailable = "000000000001318516";
+    let product = json!({
+        "id":id, "title":"Butternut", "url":"butternut", "price":1.0,
+        "shopCode":"R637", "status":"active",
+        "unit":{"type":"kg","min":2.5,"step":2.5,"max":10}
+    });
+    let results = json!({"inventories":[product]});
+    let items = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let cart = items.clone();
+    let app = Router::new()
+        .route("/auth/login", post(|| async {
+            [("set-cookie", ".BRBAUTH=fixture; Path=/; HttpOnly")]
+        }))
+        .route("/search/constructor/search", get(move |headers: HeaderMap, uri: Uri| async move {
+            assert_eq!(headers["cookie"], ".BRBAUTH=fixture");
+            assert_eq!(uri.query(), Some("SearchText=%C4%B7irbis+%26+co&Offset=0&Limit=5"));
+            Json(results)
+        }))
+        .route("/product/{id}", get(move |headers: HeaderMap, uri: Uri| async move {
+            assert_eq!(headers["cookie"], ".BRBAUTH=fixture");
+            let mut item = product;
+            if uri.path().ends_with(unavailable) {
+                item["id"] = json!(unavailable);
+                item["status"] = json!("outOfStock");
+            }
+            Json(item)
+        }))
+        .route("/cart", get(move || async move {
+            Json(json!({"shopCode":"R637","items":*cart.lock().await,"summary":{"prices":{"totalPrice":5}}}))
+        }))
+        .route("/cart/item", post(move |Json(mut line): Json<Value>| async move {
+            assert_eq!(line["quantity"], 2.5);
+            line["title"] = json!("Butternut");
+            line["status"] = json!("active");
+            items.lock().await.push(line);
+        }));
+    let (session, server) = mock_session(app).await;
+    let mut store = Barbora::new("http://127.0.0.1:1", None).unwrap();
+    store.session = Some(Arc::new(session));
+    let found = store.search("ķirbis & co", 5).await.unwrap();
+    assert_eq!(found[0].shop_code, "R637");
+    assert_eq!(found[0].unit.step, 2.5);
+    let change = |id: &str, quantity: f64| {
+        serde_json::from_value(json!({"id":id,"quantity":quantity})).unwrap()
+    };
+    for invalid in [change(id, 3.0), change(unavailable, 1.0)] {
+        assert!(matches!(store.cart(invalid).await, Err(Error::Invalid(_))));
+    }
+    assert_eq!(store.cart(change(id, 2.5)).await.unwrap()["verified"], true);
     server.abort();
 }

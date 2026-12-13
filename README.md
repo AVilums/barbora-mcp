@@ -62,8 +62,8 @@ Use the product’s order unit, minimum and step for weighted items.
 
 - Cart updates require sign-in. Check `verified`, `errors`,
   `unconfirmed` and `outOfStock` after a batch. Earlier changes can persist if a later item fails.
-- Catalogue prices use the public shop. Check your account cart for availability,
-  loyalty pricing and the final total.
+- With credentials configured, search and product lookups use your cart’s store.
+  Without credentials, they use the public store. Check the cart for final prices.
 
 ## Docker Compose
 
