@@ -1,6 +1,6 @@
 [package]
 name = "barbora-mcp"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "MIT"
 description = "Barbora grocery search, cart and order tools for MCP clients in Latvia, Estonia and Lithuania"
