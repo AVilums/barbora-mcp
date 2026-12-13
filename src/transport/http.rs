@@ -1,18 +1,17 @@
 use super::mcp::Tools;
-use crate::barbora::Barbora;
+use crate::{barbora::Barbora, config::HttpConfig};
 use axum::{Router, http::StatusCode, response::IntoResponse};
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
 };
 
-pub(super) fn router(
+pub async fn serve_http(
     barbora: Barbora,
-    public_host: Option<&str>,
-    access_key: Option<&str>,
-) -> Router {
+    http: HttpConfig,
+) -> Result<(), Box<dyn std::error::Error>> {
     let tools = Tools(barbora);
     let mut config = StreamableHttpServerConfig::default();
-    if let Some(host) = public_host {
+    if let Some(host) = http.public_host.as_deref() {
         config = config.with_allowed_hosts(["localhost", "127.0.0.1", "::1", host]);
     }
     let service = StreamableHttpService::new(
@@ -21,10 +20,14 @@ pub(super) fn router(
         config,
     );
     let app = Router::new().route_service("/mcp", service);
-    match access_key {
-        Some(key) => protect(app, key),
+    let app = match http.access_key {
+        Some(key) => protect(app, &key),
         None => app,
-    }
+    };
+    let listener = tokio::net::TcpListener::bind(http.bind).await?;
+    eprintln!("Serving on {}", listener.local_addr()?);
+    axum::serve(listener, app).await?;
+    Ok(())
 }
 
 fn protect(app: Router, key: &str) -> Router {

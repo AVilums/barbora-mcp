@@ -52,14 +52,13 @@ async fn run() -> Result<(), Box<dyn Error>> {
             let config = Config::load(env_file.as_deref().map(Path::new))?;
             let credentials = config.credentials()?;
             let site = config.site()?;
-            if command == Some("serve") {
-                let http = config.http(credentials.as_ref())?;
-                transport::serve_http(Barbora::new(site, credentials)?, http).await?;
-                return Ok(());
-            }
-
+            let http = (command == Some("serve"))
+                .then(|| config.http(credentials.as_ref()))
+                .transpose()?;
             let client = Barbora::new(site, credentials)?;
-            if command == Some("status") {
+            if let Some(http) = http {
+                transport::serve_http(client, http).await?;
+            } else if command == Some("status") {
                 client.account()?.view().await?;
                 println!("Barbora account verified. Cart access works.");
             } else {

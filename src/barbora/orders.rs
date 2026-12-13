@@ -7,27 +7,27 @@ use serde_json::{Value, json};
 #[serde(rename_all = "camelCase")]
 pub struct Order {
     #[serde(deserialize_with = "identifier")]
-    pub id: String,
-    pub delivery_date: Option<String>,
-    pub amount: Option<f64>,
-    pub status: Option<String>,
+    pub(super) id: String,
+    delivery_date: Option<String>,
+    amount: Option<f64>,
+    status: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
 pub struct Detail {
     #[serde(deserialize_with = "identifier")]
-    pub id: String,
-    pub amount: Option<f64>,
-    pub items: Vec<Purchase>,
+    id: String,
+    amount: Option<f64>,
+    pub(super) items: Vec<Purchase>,
 }
 
 #[derive(Serialize, Deserialize)]
-pub struct Purchase {
-    pub id: String,
-    pub name: String,
-    pub quantity: f64,
-    pub unit: Option<String>,
-    pub price: Option<f64>,
+pub(super) struct Purchase {
+    id: String,
+    pub(super) name: String,
+    quantity: f64,
+    unit: Option<String>,
+    price: Option<f64>,
     #[serde(default, rename = "isDonation", skip_serializing)]
     donation: bool,
 }

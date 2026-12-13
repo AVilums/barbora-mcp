@@ -1,44 +1,44 @@
 use super::{Barbora, Error};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Product {
-    pub id: String,
-    pub title: String,
-    pub url: String,
-    pub price: f64,
-    pub comparative_unit: Option<UnitPrice>,
-    pub promotion: Option<Promotion>,
-    pub unit: Unit,
-    pub status: String,
-    pub shop_code: String,
+    id: String,
+    pub(super) title: String,
+    url: String,
+    price: f64,
+    comparative_unit: Option<UnitPrice>,
+    promotion: Option<Promotion>,
+    pub(super) unit: Unit,
+    pub(super) status: String,
+    pub(super) shop_code: String,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
-pub struct UnitPrice {
-    pub price: f64,
-    pub r#type: String,
+struct UnitPrice {
+    price: f64,
+    r#type: String,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Promotion {
-    pub old_price: Option<f64>,
-    pub loyalty_card_required: Option<bool>,
-    pub discount_type: Option<String>,
+struct Promotion {
+    old_price: Option<f64>,
+    loyalty_card_required: Option<bool>,
+    discount_type: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
-pub struct Unit {
-    pub r#type: String,
-    pub min: f64,
-    pub max: f64,
-    pub step: f64,
+pub(super) struct Unit {
+    pub(super) r#type: String,
+    pub(super) min: f64,
+    pub(super) max: f64,
+    pub(super) step: f64,
 }
 
-pub fn valid_id(s: &str) -> bool {
+pub(super) fn valid_id(s: &str) -> bool {
     s.len() == 18 && s.bytes().all(|b| b.is_ascii_digit())
 }
 
@@ -73,21 +73,38 @@ fn parse_search(site: &str, data: &Value) -> Result<Vec<Product>, Error> {
 }
 
 impl Barbora {
-    async fn catalog_get(
+    async fn catalog_get<T: DeserializeOwned>(
         &self,
         path: &str,
         query: &[(&str, &str)],
-    ) -> Result<reqwest::Response, Error> {
-        if let Some(session) = &self.session {
-            return session.fetch(reqwest::Method::GET, path, query, None).await;
-        }
-        self.client
-            .get(format!("{}/proxy/api/v1/{path}", self.site))
-            .header("x-target", "")
-            .query(query)
-            .send()
+    ) -> Result<T, Error> {
+        let response = if let Some(session) = &self.session {
+            session
+                .fetch(reqwest::Method::GET, path, query, None)
+                .await?
+        } else {
+            self.client
+                .get(format!("{}/proxy/api/v1/{path}", self.site))
+                .header("x-target", "")
+                .query(query)
+                .send()
+                .await
+                .map_err(|_| Error::Store("Cannot reach Barbora catalogue".into()))?
+        };
+        let operation = match path.strip_prefix("product/") {
+            Some(id) if response.status() == reqwest::StatusCode::NOT_FOUND => {
+                return Err(Error::Store(format!("Product {id} not found")));
+            }
+            Some(_) => "product lookup",
+            None => "search",
+        };
+        let failed = |e| Error::Store(format!("Barbora {operation} failed: {e}"));
+        response
+            .error_for_status()
+            .map_err(failed)?
+            .json()
             .await
-            .map_err(|_| Error::Store("Cannot reach Barbora catalogue".into()))
+            .map_err(failed)
     }
 
     pub async fn search(&self, q: &str, limit: usize) -> Result<Vec<Product>, Error> {
@@ -98,7 +115,6 @@ impl Barbora {
         if q.is_empty() || q.chars().count() > 160 {
             return Err(Error::Invalid("Enter a query of 1–160 characters".into()));
         }
-        let failed = |e: reqwest::Error| Error::Store(format!("Barbora search failed: {e}"));
         let data = self
             .catalog_get(
                 "search/constructor/search",
@@ -108,12 +124,7 @@ impl Barbora {
                     ("Limit", &limit.to_string()),
                 ],
             )
-            .await?
-            .error_for_status()
-            .map_err(failed)?
-            .json()
-            .await
-            .map_err(failed)?;
+            .await?;
         let mut products = parse_search(self.site, &data)?;
         products.truncate(limit);
         Ok(products)
@@ -125,18 +136,7 @@ impl Barbora {
                 "Expected an 18-digit product ID, including leading zeroes".into(),
             ));
         }
-        let failed =
-            |e: reqwest::Error| Error::Store(format!("Barbora product lookup failed: {e}"));
-        let response = self.catalog_get(&format!("product/{id}"), &[]).await?;
-        if response.status() == reqwest::StatusCode::NOT_FOUND {
-            return Err(Error::Store(format!("Product {id} not found")));
-        }
-        let product = response
-            .error_for_status()
-            .map_err(failed)?
-            .json()
-            .await
-            .map_err(failed)?;
+        let product = self.catalog_get(&format!("product/{id}"), &[]).await?;
         storefront_product(self.site, product)
             .filter(|product| product.id == id)
             .ok_or_else(|| Error::Store(format!("Unexpected Barbora response for product {id}")))
