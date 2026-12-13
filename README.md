@@ -4,6 +4,8 @@ Plan meals, compare unit prices and save baskets on Barbora in [Latvia](https://
 Unofficial, for perosnal use. Rust server runs MCP over local stdio or Streamable HTTP.
 You review the basket and check out on Barbora.
 
+It's quick and light.
+
 ## Local setup
 
 Install the binary and create a private `.env` file.

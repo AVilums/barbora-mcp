@@ -82,6 +82,8 @@ async fn rebuilds_basket_and_cleans_up_only_new_inactive_lines() {
     let view = cart.clone();
     let add = cart.clone();
     let remove = cart.clone();
+    let older = Arc::new(tokio::sync::Notify::new());
+    let ready = older.clone();
     let app = Router::new()
         .route(
             "/auth/login",
@@ -93,15 +95,26 @@ async fn rebuilds_basket_and_cleans_up_only_new_inactive_lines() {
         )
         .route(
             "/order/list",
-            post(|| async { Json(json!({"items":[{"id":42}]})) }),
+            post(|| async { Json(json!({"items":[{"id":42},{"id":41}]})) }),
         )
         .route(
             "/order/42/history-summary",
             get(move || async move {
+                ready.notified().await;
                 Json(json!({"id":"42","items":[
                     {"id":milk,"name":"Milk","quantity":2},
                     {"id":fruit,"name":"Fruit","quantity":1},
                     {"id":"000000000000009170","name":"Fee","quantity":1}
+                ]}))
+            }),
+        )
+        .route(
+            "/order/41/history-summary",
+            get(move || async move {
+                older.notify_one();
+                Json(json!({"id":"41","items":[
+                    {"id":milk,"name":"Milk","quantity":1},
+                    {"id":fruit,"name":"Fruit","quantity":1}
                 ]}))
             }),
         )
@@ -141,4 +154,40 @@ async fn rebuilds_basket_and_cleans_up_only_new_inactive_lines() {
     assert_eq!(lines[0], old);
     assert_eq!(lines[1]["id"], milk);
     assert_eq!(lines[1]["quantity"], 2.0);
+}
+
+#[tokio::test]
+async fn skips_unchanged_lines_and_reports_partial_failure() {
+    use crate::barbora::cart::Change;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let reads = Arc::new(AtomicUsize::new(0));
+    let count = reads.clone();
+    let app = Router::new().route(
+        "/cart",
+        get(move || async move {
+            count.fetch_add(1, Ordering::Relaxed);
+            Json(
+                json!({"items":[{"id":"a","title":"Milk","quantity":1,"status":"active"}],
+                    "summary":{"prices":{"totalPrice":1}}}),
+            )
+        }),
+    );
+    let (session, server) = mock_session(app).await;
+    *session.client.lock().await = Some(Arc::new(Client::new()));
+    let line = |id: &str| Change {
+        id: id.into(),
+        quantity: 1.0,
+    };
+    let unchanged = session.apply(vec![line("a")]).await.unwrap();
+    assert_eq!(unchanged["verified"], true);
+    assert_eq!(reads.load(Ordering::Relaxed), 1);
+    // The mock has no POST route, so the first new item fails.
+    let partial = session
+        .apply(vec![line("a"), line("b"), line("c")])
+        .await
+        .unwrap();
+    assert_eq!(partial["verified"], false);
+    assert_eq!(partial["unconfirmed"], json!(["b", "c"]));
+    assert_eq!(reads.load(Ordering::Relaxed), 3);
+    server.abort();
 }

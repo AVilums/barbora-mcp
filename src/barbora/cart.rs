@@ -8,15 +8,18 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Cart {
     /// One product, or use items for a batch.
     id: Option<String>,
     /// Final quantity for a single product. Defaults to one.
     quantity: Option<f64>,
+    #[schemars(length(min = 1, max = 30))]
     items: Option<Vec<Change>>,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Change {
     /// Product ID as returned by search_products.
     pub id: String,

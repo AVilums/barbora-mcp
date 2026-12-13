@@ -41,6 +41,12 @@ fn basket(data: &Value) -> Result<Basket, Error> {
     })
 }
 
+impl Basket {
+    fn line(&self, id: &str) -> Option<&Line> {
+        self.items.iter().find(|line| line.id == id)
+    }
+}
+
 impl Session {
     pub async fn view(&self) -> Result<Basket, Error> {
         basket(&self.request(Method::GET, "cart", None).await?)
@@ -91,76 +97,83 @@ impl Session {
         Ok(current)
     }
 
+    async fn set_quantity(&self, change: &Change, existing: Option<&Line>) -> Result<bool, Error> {
+        if let Some(line) = existing {
+            if line.status != "active" || line.quantity == change.quantity {
+                return Ok(false);
+            }
+            self.request(
+                Method::PATCH,
+                &format!("cart/item/{}", change.id),
+                Some(json!({"quantity":change.quantity})),
+            )
+            .await?;
+        } else {
+            self.request(Method::POST, "cart/item", Some(json!(change)))
+                .await?;
+        }
+        Ok(true)
+    }
+
     pub async fn apply(&self, changes: Vec<Change>) -> Result<Value, Error> {
         let _guard = self.writes.lock().await;
         let before = self.view().await?;
         let mut errors = Vec::new();
         let mut unavailable = Vec::new();
-        let mut attempted = Vec::new();
-        let requested: Vec<_> = changes.iter().map(|change| change.id.clone()).collect();
-        for change in changes {
-            let id = &change.id;
-            let existing = before.items.iter().find(|line| line.id == *id);
-            if existing
-                .is_some_and(|line| line.quantity == change.quantity || line.status != "active")
-            {
-                attempted.push(change);
-                continue;
+        let mut changed = false;
+        let mut added = Vec::new();
+        let mut processed = 0;
+        for change in &changes {
+            let existing = before.line(&change.id);
+            if existing.is_none() {
+                added.push(change.id.as_str());
             }
-            let result = if existing.is_some() {
-                self.request(
-                    Method::PATCH,
-                    &format!("cart/item/{id}"),
-                    Some(json!({"quantity":change.quantity})),
-                )
-                .await
-            } else {
-                self.request(Method::POST, "cart/item", Some(json!(&change)))
-                    .await
-            };
-            if let Err(e) = result {
-                errors.push(json!({"id":id,"error":e.to_string()}));
-                break;
+            match self.set_quantity(change, existing).await {
+                Ok(wrote) => changed |= wrote,
+                Err(e) => {
+                    errors.push(json!({"id":change.id,"error":e.to_string()}));
+                    break;
+                }
             }
-            attempted.push(change);
+            processed += 1;
         }
-        let mut current = self.view().await.map_err(|_| {
-            Error::Store("Cart may have changed. Read view_cart before retrying.".into())
-        })?;
-        // Only remove unavailable lines introduced by this operation.
-        for change in &attempted {
-            if current
-                .items
-                .iter()
-                .any(|line| line.id == change.id && line.status != "active")
-            {
-                unavailable.push(change.id.clone());
-                if !before.items.iter().any(|line| line.id == change.id) {
-                    let path = format!("cart/item/{}", change.id);
+        let (attempted, pending) = changes.split_at(processed);
+        let mut current = before;
+        if changed || !errors.is_empty() {
+            current = self.view().await.map_err(|_| {
+                Error::Store("Cart may have changed. Read view_cart before retrying.".into())
+            })?;
+        }
+        let mut cleaned = false;
+        for change in attempted {
+            let id = &change.id;
+            if current.line(id).is_some_and(|line| line.status != "active") {
+                unavailable.push(id.as_str());
+                if added.contains(&id.as_str()) {
+                    cleaned = true;
+                    let path = format!("cart/item/{id}");
                     if let Err(e) = self.request(Method::DELETE, &path, None).await {
-                        errors.push(json!({"id":change.id,"error":e.to_string()}));
+                        errors.push(json!({"id":id,"error":e.to_string()}));
                     }
                 }
             }
         }
-        if !unavailable.is_empty() {
+        if cleaned {
             current = self.view().await?;
         }
-        for change in &attempted {
-            if unavailable.contains(&change.id) {
-                continue;
-            }
-            let line = current.items.iter().find(|line| line.id == change.id);
-            if !line.is_some_and(|line| {
-                line.status == "active" && (line.quantity - change.quantity).abs() < 0.000001
-            }) {
+        for change in attempted {
+            if !unavailable.contains(&change.id.as_str())
+                && !current.line(&change.id).is_some_and(|line| {
+                    line.status == "active" && (line.quantity - change.quantity).abs() < 0.000001
+                })
+            {
                 errors.push(json!({"id":change.id,"error":"Unavailable or quantity mismatch"}));
             }
         }
         Ok(json!({
             "verified":errors.is_empty() && unavailable.is_empty(),
-            "processed":attempted.len(),
-            "unconfirmed":&requested[attempted.len()..],
+            "processed":processed,
+            "unconfirmed":pending.iter().map(|c| &c.id).collect::<Vec<_>>(),
             "outOfStock":unavailable,
             "errors":errors,
             "cart":current

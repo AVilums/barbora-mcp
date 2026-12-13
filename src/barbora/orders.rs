@@ -1,4 +1,5 @@
 use super::{Error, Session, cart::Change, catalog::valid_id};
+use futures_util::{StreamExt, TryStreamExt, stream};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -113,10 +114,11 @@ impl Session {
             return Err(Error::Invalid("minFrequency must be 0.1–1".into()));
         }
         let orders = self.orders(count).await?;
-        let mut history = Vec::new();
-        for order in orders {
-            history.push(self.detail(&order.id).await?)
-        }
+        let history: Vec<_> = stream::iter(orders)
+            .map(|order| async move { self.detail(&order.id).await })
+            .buffered(4) // Preserve newest-first order for quantities.
+            .try_collect()
+            .await?;
         let changes = staples(&history, frequency);
         let result = self.apply(changes).await?;
         Ok(json!({"ordersAnalyzed":history.len(),"minFrequency":frequency,"result":result}))
