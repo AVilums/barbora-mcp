@@ -121,14 +121,9 @@ impl Session {
         let mut errors = Vec::new();
         let mut unavailable = Vec::new();
         let mut changed = false;
-        let mut added = Vec::new();
         let mut processed = 0;
         for change in &changes {
-            let existing = before.line(&change.id);
-            if existing.is_none() {
-                added.push(change.id.as_str());
-            }
-            match self.set_quantity(change, existing).await {
+            match self.set_quantity(change, before.line(&change.id)).await {
                 Ok(wrote) => changed |= wrote,
                 Err(e) => {
                     errors.push(json!({"id":change.id,"error":e.to_string()}));
@@ -138,18 +133,20 @@ impl Session {
             processed += 1;
         }
         let (attempted, pending) = changes.split_at(processed);
-        let mut current = before;
+        let mut snapshot;
+        let mut current = &before;
         if changed || !errors.is_empty() {
-            current = self.view().await.map_err(|_| {
+            snapshot = self.view().await.map_err(|_| {
                 Error::Store("Cart may have changed. Read view_cart before retrying.".into())
             })?;
+            current = &snapshot;
         }
         let mut cleaned = false;
         for change in attempted {
             let id = &change.id;
             if current.line(id).is_some_and(|line| line.status != "active") {
                 unavailable.push(id.as_str());
-                if added.contains(&id.as_str()) {
+                if before.line(id).is_none() {
                     cleaned = true;
                     let path = format!("cart/item/{id}");
                     if let Err(e) = self.request(Method::DELETE, &path, None).await {
@@ -159,7 +156,8 @@ impl Session {
             }
         }
         if cleaned {
-            current = self.view().await?;
+            snapshot = self.view().await?;
+            current = &snapshot;
         }
         for change in attempted {
             if !unavailable.contains(&change.id.as_str())

@@ -1,4 +1,4 @@
-use super::input::{Frequency, Recent, SaveCart, Search};
+use super::input::{Frequency, Lookup, OrderId, Recent, SaveCart, Search};
 use crate::barbora::{Barbora, Cart, Error, Session};
 use rmcp::{
     ErrorData, ServerHandler,
@@ -6,20 +6,7 @@ use rmcp::{
     model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig},
     tool, tool_handler, tool_router,
 };
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct Lookup {
-    id: String,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct OrderId {
-    order_id: String,
-}
+use serde::Serialize;
 
 #[derive(Clone)]
 pub struct Tools(pub Barbora);
@@ -135,7 +122,7 @@ impl Tools {
         &self,
         Parameters(input): Parameters<Recent>,
     ) -> Result<CallToolResult, ErrorData> {
-        reply(self.session()?.orders(input.limit()).await)
+        reply(self.session()?.orders(input.limit.unwrap_or(5)).await)
     }
 
     #[tool(
@@ -166,7 +153,10 @@ impl Tools {
     ) -> Result<CallToolResult, ErrorData> {
         reply(
             self.session()?
-                .repeating(input.count(), input.threshold())
+                .repeating(
+                    input.order_count.unwrap_or(10),
+                    input.min_frequency.unwrap_or(0.8),
+                )
                 .await,
         )
     }

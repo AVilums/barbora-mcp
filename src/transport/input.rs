@@ -21,30 +21,26 @@ pub struct SaveCart {
 #[serde(deny_unknown_fields)]
 pub struct Recent {
     #[schemars(range(min = 1, max = 50))]
-    limit: Option<usize>,
-}
-
-impl Recent {
-    pub fn limit(&self) -> usize {
-        self.limit.unwrap_or(5)
-    }
+    pub limit: Option<usize>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Frequency {
     #[schemars(range(min = 1, max = 50))]
-    order_count: Option<usize>,
+    pub order_count: Option<usize>,
     #[schemars(range(min = 0.1, max = 1.0))]
-    min_frequency: Option<f64>,
+    pub min_frequency: Option<f64>,
 }
 
-impl Frequency {
-    pub fn count(&self) -> usize {
-        self.order_count.unwrap_or(10)
-    }
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Lookup {
+    pub id: String,
+}
 
-    pub fn threshold(&self) -> f64 {
-        self.min_frequency.unwrap_or(0.8)
-    }
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct OrderId {
+    pub order_id: String,
 }

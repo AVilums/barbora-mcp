@@ -6,7 +6,7 @@ mod transport;
 
 use barbora::Barbora;
 use config::Config;
-use std::{error::Error, path::PathBuf, process::ExitCode};
+use std::{error::Error, path::Path, process::ExitCode};
 
 const HELP: &str = "barbora-mcp [--env-file PATH] [command]
 
@@ -18,7 +18,7 @@ BARBORA_PASSWORD in the environment or .env in the current directory.
 BARBORA_REGION selects the store (lv by default, ee or lt).
 Account access over HTTP also requires BARBORA_ACCESS_KEY.";
 
-#[tokio::main]
+#[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
@@ -30,14 +30,13 @@ async fn main() -> ExitCode {
 }
 
 async fn run() -> Result<(), Box<dyn Error>> {
-    let mut args = std::env::args_os().skip(1);
-    let first = args.next();
-    let (env_file, command) = if first.as_deref().is_some_and(|arg| arg == "--env-file") {
-        let path = args.next().ok_or("Expected a path after --env-file")?;
-        (Some(PathBuf::from(path)), args.next())
+    let mut args = std::env::args_os().skip(1).peekable();
+    let env_file = if args.next_if(|arg| arg == "--env-file").is_some() {
+        Some(args.next().ok_or("Expected a path after --env-file")?)
     } else {
-        (None, first)
+        None
     };
+    let command = args.next();
     if args.next().is_some() {
         return Err("Expected one command. See barbora-mcp --help".into());
     }
@@ -49,8 +48,8 @@ async fn run() -> Result<(), Box<dyn Error>> {
     match command {
         Some("--help" | "-h" | "help") => println!("{HELP}"),
         Some("--version" | "-V") => println!("barbora-mcp {}", env!("CARGO_PKG_VERSION")),
-        None | Some("status" | "account" | "serve") => {
-            let config = Config::load(env_file.as_deref())?;
+        None | Some("status" | "serve") => {
+            let config = Config::load(env_file.as_deref().map(Path::new))?;
             let credentials = config.credentials()?;
             let site = config.site()?;
             if command == Some("serve") {

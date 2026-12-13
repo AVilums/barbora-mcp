@@ -16,7 +16,6 @@ pub enum Error {
     NotConfigured,
     Auth,
     Invalid(String),
-    Missing(String),
     Store(String),
 }
 
@@ -25,7 +24,7 @@ impl std::fmt::Display for Error {
         match self {
             Self::NotConfigured => f.write_str("Barbora account setup required. Copy .env.example to .env, fill in BARBORA_EMAIL and BARBORA_PASSWORD, then set the MCP arguments to [\"--env-file\", \"/absolute/path/to/.env\"] and restart the client."),
             Self::Auth => f.write_str("Barbora rejected sign-in or the session. Check BARBORA_EMAIL and BARBORA_PASSWORD and restart the client after editing .env."),
-            Self::Invalid(s) | Self::Missing(s) | Self::Store(s) => f.write_str(s),
+            Self::Invalid(s) | Self::Store(s) => f.write_str(s),
         }
     }
 }
@@ -48,7 +47,7 @@ impl Barbora {
         credentials: Option<Credentials>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let client = Client::builder()
-            .user_agent("barbora-mcp/0.1")
+            .user_agent(concat!("barbora-mcp/", env!("CARGO_PKG_VERSION")))
             .timeout(Duration::from_secs(20))
             .build()?;
         Ok(Self {

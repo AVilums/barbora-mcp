@@ -127,7 +127,7 @@ impl Barbora {
             .await
             .map_err(failed)?;
         if response.status() == reqwest::StatusCode::NOT_FOUND {
-            return Err(Error::Missing(format!("Product {id} not found")));
+            return Err(Error::Store(format!("Product {id} not found")));
         }
         let product = response
             .error_for_status()
