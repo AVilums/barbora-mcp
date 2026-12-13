@@ -261,3 +261,35 @@ async fn catalog_and_cart_share_store_and_quantity_rules() {
     assert_eq!(store.cart(change(id, 2.5)).await.unwrap()["verified"], true);
     server.abort();
 }
+
+#[tokio::test]
+async fn reports_server_rounded_quantity() {
+    let app = Router::new()
+        .route(
+            "/cart",
+            get(|| async {
+                Json(
+                    json!({"items":[{"id":"a","title":"Pumpkin","quantity":3.6,"status":"active"}],
+                        "summary":{"prices":{"totalPrice":5}}}),
+                )
+            }),
+        )
+        .route("/cart/item/a", axum::routing::patch(|| async {}));
+    let (session, server) = mock_session(app).await;
+    *session.client.lock().await = Some(Arc::new(Client::new()));
+    let result = session
+        .apply(vec![Change {
+            id: "a".into(),
+            quantity: 2.5,
+        }])
+        .await
+        .unwrap();
+    assert_eq!(result["verified"], false);
+    assert_eq!(
+        result["errors"],
+        json!([{
+            "id":"a", "error":"Quantity mismatch", "requestedQuantity":2.5, "actualQuantity":3.6
+        }])
+    );
+    server.abort();
+}

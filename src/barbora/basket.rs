@@ -160,12 +160,20 @@ impl Session {
             current = &snapshot;
         }
         for change in attempted {
-            if !unavailable.contains(&change.id.as_str())
-                && !current.line(&change.id).is_some_and(|line| {
-                    line.status == "active" && (line.quantity - change.quantity).abs() < 0.000001
-                })
-            {
-                errors.push(json!({"id":change.id,"error":"Unavailable or quantity mismatch"}));
+            let id = &change.id;
+            if unavailable.contains(&id.as_str()) {
+                continue;
+            }
+            match current.line(id) {
+                Some(line) if line.status == "active" => {
+                    if (line.quantity - change.quantity).abs() >= 0.000001 {
+                        errors.push(json!({
+                            "id": id, "error": "Quantity mismatch",
+                            "requestedQuantity": change.quantity, "actualQuantity": line.quantity
+                        }));
+                    }
+                }
+                _ => errors.push(json!({"id": id, "error": "Product missing or inactive in cart"})),
             }
         }
         Ok(json!({
