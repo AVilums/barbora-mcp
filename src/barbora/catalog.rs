@@ -73,6 +73,20 @@ fn parse_search(site: &str, data: &Value) -> Result<Vec<Product>, Error> {
 }
 
 impl Barbora {
+    fn search_request(&self, q: &str, limit: usize) -> reqwest::RequestBuilder {
+        self.client
+            .get(format!(
+                "{}/proxy/api/v1/search/constructor/search",
+                self.site
+            ))
+            .header("x-target", "")
+            .query(&[
+                ("SearchText", q),
+                ("Offset", "0"),
+                ("Limit", &limit.to_string()),
+            ])
+    }
+
     pub async fn search(&self, q: &str, limit: usize) -> Result<Vec<Product>, Error> {
         if !(1..=60).contains(&limit) {
             return Err(Error::Invalid("Choose 1–60 results".into()));
@@ -83,14 +97,7 @@ impl Barbora {
         }
         let failed = |e: reqwest::Error| Error::Store(format!("Barbora search failed: {e}"));
         let data = self
-            .client
-            .get(format!(
-                "{}/proxy/api/v1/search/constructor/search",
-                self.site
-            ))
-            .header("x-target", "")
-            // Fetch the storefront's first page so bad records do not use up the caller's limit.
-            .query(&[("SearchText", q), ("Offset", "0"), ("Limit", "60")])
+            .search_request(q, limit)
             .send()
             .await
             .map_err(failed)?

@@ -6,6 +6,18 @@ fn fixture() -> Value {
 }
 
 #[test]
+fn sends_requested_search_limit() {
+    let store = Barbora::new("https://barbora.lv", None).unwrap();
+    let request = store.search_request("piens", 5).build().unwrap();
+    assert!(
+        request
+            .url()
+            .query_pairs()
+            .any(|(key, value)| key == "Limit" && value == "5")
+    );
+}
+
+#[test]
 fn builds_links_for_the_selected_store() {
     for region in ["lv", "ee", "lt"] {
         let site = format!("https://barbora.{region}");
