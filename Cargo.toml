@@ -14,6 +14,13 @@ webpki-roots = "1"
 [profile.release]
 strip = true
 
+# Smaller binaries for Docker and published releases, at twice the build time.
+[profile.dist]
+inherits = "release"
+lto = true
+codegen-units = 1
+opt-level = "s"
+
 # Debug info for this crate only. Dependencies are rarely stepped through.
 [profile.dev.package."*"]
 debug = false

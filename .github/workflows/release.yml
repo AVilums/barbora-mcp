@@ -41,11 +41,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-      - run: cargo build --locked --release --target ${{ matrix.target }}
+      - run: cargo build --locked --profile dist --target ${{ matrix.target }}
       - if: runner.os != 'Windows'
-        run: tar -czf barbora-mcp-${{ matrix.target }}.tar.gz -C target/${{ matrix.target }}/release barbora-mcp
+        run: tar -czf barbora-mcp-${{ matrix.target }}.tar.gz -C target/${{ matrix.target }}/dist barbora-mcp
       - if: runner.os == 'Windows'
-        run: Compress-Archive target/${{ matrix.target }}/release/barbora-mcp.exe barbora-mcp-${{ matrix.target }}.zip
+        run: Compress-Archive target/${{ matrix.target }}/dist/barbora-mcp.exe barbora-mcp-${{ matrix.target }}.zip
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.target }}

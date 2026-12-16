@@ -111,6 +111,9 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
+Release archives and the Docker image use `cargo build --profile dist`,
+which trades build time for a smaller binary.
+
 Tests run offline with fixtures and a loopback mock. Barbora's storefront
 can change independently. Check read-only tools before testing real writes.
 
