@@ -1,7 +1,7 @@
 # barbora-mcp
 
 Plan meals, compare unit prices and save baskets on Barbora in [Latvia](https://barbora.lv), [Estonia](https://barbora.ee) and [Lithuania](https://barbora.lt).
-Unofficial, for perosnal use. Rust server runs MCP over local stdio or Streamable HTTP.
+Unofficial, for personal use. Rust server runs MCP over local stdio or Streamable HTTP.
 You review the basket and check out on Barbora.
 
 Inspired by: [barbora-ee-mcp](https://github.com/cergfix/barbora-ee-mcp). 
