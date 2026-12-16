@@ -1,40 +1,47 @@
 use super::*;
-use serde_json::json;
 
 fn fixture() -> Value {
     serde_json::from_str(include_str!("../fixtures/search.json")).unwrap()
 }
 
 #[test]
-fn builds_links_for_the_selected_store() {
+fn keeps_agent_fields_and_links_safe_slugs() {
+    let row = fixture()["inventories"][0].clone();
+    let product = parse_search(&fixture()).unwrap().pop().unwrap();
+    assert_eq!(product["promotion"]["loyaltyCardRequired"], true);
+    assert_eq!(product["comparativeUnit"]["type"], "l");
+    assert!(product.get("url").is_none());
     for region in ["lv", "ee", "lt"] {
         let site = format!("https://barbora.{region}");
-        let product = parse_search(&site, &fixture()).unwrap().pop().unwrap();
-        assert_eq!(product.promotion.unwrap().loyalty_card_required, Some(true));
-        assert_eq!(product.comparative_unit.unwrap().r#type, "l");
-        assert!(product.url.starts_with(&format!("{site}/p/")));
+        assert!(
+            link(&site, &row)
+                .unwrap()
+                .starts_with(&format!("{site}/p/"))
+        );
+    }
+    for slug in ["bad/path", "..", "", "a b", "a?b"] {
+        assert_eq!(link("https://barbora.lv", &json!({"url": slug})), None);
     }
 }
 
 #[test]
 fn skips_bad_records_and_distinguishes_empty_from_broken_search() {
-    let site = "https://barbora.lv";
     let good = fixture()["inventories"][0].clone();
     let mut invalid_id = good.clone();
     invalid_id["id"] = json!("123");
-    let mut invalid_slug = good.clone();
-    invalid_slug["url"] = json!("bad/path");
-    let bad = vec![json!(null), invalid_id, invalid_slug];
+    let mut no_price = good.clone();
+    no_price["price"] = Value::Null;
+    let bad = vec![json!(null), invalid_id, no_price];
     let mut mixed = bad.clone();
     mixed.insert(1, good.clone());
 
-    let products = parse_search(site, &json!({"inventories": mixed})).unwrap();
+    let products = parse_search(&json!({"inventories": mixed})).unwrap();
     assert_eq!(products.len(), 1);
-    assert_eq!(products[0].id, good["id"].as_str().unwrap());
-    assert!(parse_search(site, &json!({"inventories": bad})).is_err());
-    assert!(parse_search(site, &json!({})).is_err());
+    assert_eq!(products[0]["id"], good["id"]);
+    assert!(parse_search(&json!({"inventories": bad})).is_err());
+    assert!(parse_search(&json!({})).is_err());
     assert!(
-        parse_search(site, &json!({"inventories": []}))
+        parse_search(&json!({"inventories": []}))
             .unwrap()
             .is_empty()
     );

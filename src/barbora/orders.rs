@@ -1,104 +1,84 @@
-use super::{Error, Session, catalog::valid_id};
-use reqwest::Method;
-use serde::{Deserialize, Serialize};
+//! Past orders and their purchases.
+
+use super::{Barbora, Error, MAX_ORDERS, fail, product_id, within};
 use serde_json::{Value, json};
 
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Order {
-    #[serde(deserialize_with = "identifier")]
-    pub(super) id: String,
-    delivery_date: Option<String>,
-    amount: Option<f64>,
-    status: Option<String>,
-}
-
-#[derive(Serialize, Deserialize)]
-pub struct Detail {
-    #[serde(deserialize_with = "identifier")]
-    id: String,
-    amount: Option<f64>,
-    pub(super) items: Vec<Purchase>,
-}
-
-#[derive(Serialize, Deserialize)]
-pub(super) struct Purchase {
-    id: String,
-    pub(super) name: String,
-    quantity: f64,
-    unit: Option<String>,
-    price: Option<f64>,
-    #[serde(default, rename = "isDonation", skip_serializing)]
-    donation: bool,
-}
-
-fn identifier<'de, D: serde::Deserializer<'de>>(input: D) -> Result<String, D::Error> {
-    match Value::deserialize(input)? {
-        Value::String(id) => Ok(id),
-        Value::Number(id) if id.is_u64() => Ok(id.to_string()),
-        _ => Err(serde::de::Error::custom("Invalid order ID")),
+/// Barbora sends order IDs as strings or numbers.
+fn order_id(value: &Value) -> Option<String> {
+    match value {
+        Value::String(id) => Some(id.clone()),
+        Value::Number(id) => id.as_u64().map(|id| id.to_string()),
+        _ => None,
     }
 }
 
-impl Session {
-    pub async fn orders(&self, limit: usize) -> Result<Vec<Order>, Error> {
-        if !(1..=50).contains(&limit) {
-            return Err(Error::Invalid("Choose 1–50 orders".into()));
-        }
-        let mut orders = Vec::new();
+/// A fee Barbora lists among the purchases.
+const SERVICE_FEE: &str = "000000000000009170";
+
+impl Barbora {
+    pub fn orders(&self, limit: usize) -> Result<Vec<Value>, Error> {
+        within(limit, MAX_ORDERS, "orders")?;
+        let mut orders: Vec<Value> = Vec::new();
         while orders.len() < limit {
             let size = (limit - orders.len()).min(20);
-            let page = self
-                .request(
-                    Method::POST,
-                    "order/list",
-                    Some(json!({"limit":size,"offset":orders.len()})),
-                )
-                .await?;
+            let body = json!({"limit": size, "offset": orders.len()});
+            let page = self.account_json("POST", "order/list", Some(&body))?;
             let rows = page["items"]
                 .as_array()
-                .ok_or_else(|| Error::Store("Unknown order list format".into()))?;
+                .ok_or_else(|| fail("Unknown order list format"))?;
             for row in rows.iter().take(size) {
-                let order = Order::deserialize(row)
-                    .map_err(|_| Error::Store("Unknown order format".into()))?;
-                if orders.iter().any(|o: &Order| o.id == order.id) {
-                    return Err(Error::Store(
-                        "Order history changed during pagination".into(),
-                    ));
+                let id = order_id(&row["id"]).ok_or_else(|| fail("Unknown order format"))?;
+                if orders.iter().any(|order| order["id"] == id.as_str()) {
+                    return Err(fail("Order history changed during pagination"));
                 }
-                orders.push(order);
+                orders.push(json!({
+                    "id": id,
+                    "deliveryDate": row["deliveryDate"].as_str(),
+                    "amount": row["amount"].as_f64(),
+                    "status": row["status"].as_str(),
+                }));
             }
-            if rows.len() < size
-                || page["count"]
-                    .as_u64()
-                    .is_some_and(|n| orders.len() >= n as usize)
-            {
+            let total = page["count"].as_u64().and_then(|n| usize::try_from(n).ok());
+            if rows.len() < size || total.is_some_and(|n| orders.len() >= n) {
                 break;
             }
         }
         Ok(orders)
     }
 
-    pub async fn detail(&self, id: &str) -> Result<Detail, Error> {
+    pub fn order(&self, id: &str) -> Result<Value, Error> {
         if id.is_empty()
             || id.len() > 100
             || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
         {
-            return Err(Error::Invalid(
-                "Expected an order ID from list_orders".into(),
-            ));
+            return Err(fail("Expected an order ID from list_orders"));
         }
-        let data = self
-            .request(Method::GET, &format!("order/{id}/history-summary"), None)
-            .await?;
-        let mut order: Detail = serde_json::from_value(data)
-            .map_err(|_| Error::Store("Unknown order detail format".into()))?;
-        if order.id != id {
-            return Err(Error::Store("Order ID mismatch".into()));
+        let data = self.account_json("GET", &format!("order/{id}/history-summary"), None)?;
+        let unknown = || fail("Unknown order detail format");
+        if order_id(&data["id"]).ok_or_else(unknown)? != id {
+            return Err(fail("Order ID mismatch"));
         }
-        order.items.retain(|p| {
-            !p.donation && valid_id(&p.id) && p.id != "000000000000009170" && p.quantity > 0.0
-        });
-        Ok(order)
+        let mut items = Vec::new();
+        for row in data["items"].as_array().ok_or_else(unknown)? {
+            // Skip donations and fees before checking the fields groceries need.
+            let item = row["id"].as_str().unwrap_or_default();
+            if row["isDonation"] == true || product_id(item).is_err() || item == SERVICE_FEE {
+                continue;
+            }
+            let (Some(name), Some(quantity)) = (row["name"].as_str(), row["quantity"].as_f64())
+            else {
+                return Err(unknown());
+            };
+            if quantity > 0.0 {
+                items.push(json!({
+                    "id": item,
+                    "name": name,
+                    "quantity": quantity,
+                    "unit": row["unit"].as_str(),
+                    "price": row["price"].as_f64(),
+                }));
+            }
+        }
+        Ok(json!({"id": id, "amount": data["amount"].as_f64(), "items": items}))
     }
 }

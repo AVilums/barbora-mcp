@@ -6,16 +6,14 @@ license = "MIT"
 description = "Barbora grocery search, cart and order tools for MCP clients in Latvia, Estonia and Lithuania"
 
 [dependencies]
-axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "cookies"] }
-rmcp = { version = "3.13", default-features = false, features = ["server", "macros", "transport-io", "transport-streamable-http-server"] }
-schemars = "1"
-serde = { version = "1", features = ["derive"] }
-subtle = "2"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt", "net", "sync"] }
-dotenvy = "0.15"
-futures-util = { version = "0.3", default-features = false, features = ["std"] }
+subtle = "2"
+webpki-roots = "1"
 
 [profile.release]
 strip = true
+
+# Debug info for this crate only. Dependencies are rarely stepped through.
+[profile.dev.package."*"]
+debug = false

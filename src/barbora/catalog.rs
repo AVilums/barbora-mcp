@@ -1,145 +1,93 @@
-use super::{Barbora, Error};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use serde_json::Value;
+//! Product search and lookup.
 
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Product {
-    id: String,
-    pub(super) title: String,
-    url: String,
-    price: f64,
-    comparative_unit: Option<UnitPrice>,
-    promotion: Option<Promotion>,
-    pub(super) unit: Unit,
-    pub(super) status: String,
-    pub(super) shop_code: String,
+use super::{Barbora, Error, MAX_RESULTS, encode, fail, json, product_id, within};
+use serde_json::{Value, json};
+
+/// Keeps the fields agents use from a Barbora product record. Records without
+/// a usable ID, price, status or order unit are rejected; malformed optional details
+/// become null. `status` is null while the product is available.
+fn product(row: &Value) -> Option<Value> {
+    let id = row["id"].as_str().filter(|id| product_id(id).is_ok())?;
+    let unit = &row["unit"];
+    let unit_price = &row["comparativeUnit"];
+    let promotion = &row["promotion"];
+    Some(json!({
+        "id": id,
+        "title": row["title"].as_str()?,
+        "price": row["price"].as_f64()?,
+        "comparativeUnit": match (unit_price["price"].as_f64(), unit_price["type"].as_str()) {
+            (Some(price), Some(kind)) => json!({"price": price, "type": kind}),
+            _ => Value::Null,
+        },
+        "promotion": if promotion.is_object() {
+            json!({
+                "oldPrice": promotion["oldPrice"].as_f64(),
+                "loyaltyCardRequired": promotion["loyaltyCardRequired"].as_bool(),
+                "discountType": promotion["discountType"].as_str(),
+            })
+        } else {
+            Value::Null
+        },
+        "unit": {
+            "type": unit["type"].as_str()?,
+            "min": unit["min"].as_f64()?,
+            "max": unit["max"].as_f64()?,
+            "step": unit["step"].as_f64()?,
+        },
+        "status": Some(row["status"].as_str()?).filter(|status| *status != "active"),
+    }))
 }
 
-#[derive(Debug, Deserialize, Serialize)]
-struct UnitPrice {
-    price: f64,
-    r#type: String,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Promotion {
-    old_price: Option<f64>,
-    loyalty_card_required: Option<bool>,
-    discount_type: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub(super) struct Unit {
-    pub(super) r#type: String,
-    pub(super) min: f64,
-    pub(super) max: f64,
-    pub(super) step: f64,
-}
-
-pub(super) fn valid_id(s: &str) -> bool {
-    s.len() == 18 && s.bytes().all(|b| b.is_ascii_digit())
-}
-
-fn storefront_product(site: &str, mut product: Product) -> Option<Product> {
-    let slug = &product.url;
-    if !valid_id(&product.id)
-        || slug.is_empty()
-        || matches!(slug.as_str(), "." | "..")
-        || slug.contains(['/', '\\', '?', '#'])
-        || slug.chars().any(|c| c.is_whitespace() || c.is_control())
-    {
+/// The product's storefront page, if its slug is a safe path segment.
+fn link(site: &str, row: &Value) -> Option<String> {
+    let slug = row["url"].as_str()?;
+    let unsafe_char = |c: char| c.is_whitespace() || c.is_control() || "/\\?#".contains(c);
+    if slug.is_empty() || matches!(slug, "." | "..") || slug.chars().any(unsafe_char) {
         return None;
     }
-    product.url = format!("{site}/p/{slug}");
-    Some(product)
+    Some(format!("{site}/p/{slug}"))
 }
 
-fn parse_search(site: &str, data: &Value) -> Result<Vec<Product>, Error> {
+fn parse_search(data: &Value) -> Result<Vec<Value>, Error> {
     let rows = data["inventories"]
         .as_array()
-        .ok_or_else(|| Error::Store("Unrecognized Barbora search response".into()))?;
-    let products: Vec<_> = rows
-        .iter()
-        .filter_map(|row| storefront_product(site, Product::deserialize(row).ok()?))
-        .collect();
+        .ok_or_else(|| fail("Unrecognized Barbora search response"))?;
+    let products: Vec<_> = rows.iter().filter_map(product).collect();
     if products.is_empty() && !rows.is_empty() {
-        return Err(Error::Store(
-            "Barbora search returned no readable products".into(),
-        ));
+        return Err(fail("Barbora search returned no readable products"));
     }
     Ok(products)
 }
 
 impl Barbora {
-    async fn catalog_get<T: DeserializeOwned>(
-        &self,
-        path: &str,
-        query: &[(&str, &str)],
-    ) -> Result<T, Error> {
-        let response = if let Some(session) = &self.session {
-            session
-                .fetch(reqwest::Method::GET, path, query, None)
-                .await?
-        } else {
-            self.client
-                .get(format!("{}/proxy/api/v1/{path}", self.site))
-                .header("x-target", "")
-                .query(query)
-                .send()
-                .await
-                .map_err(|_| Error::Store("Cannot reach Barbora catalogue".into()))?
-        };
-        let operation = match path.strip_prefix("product/") {
-            Some(id) if response.status() == reqwest::StatusCode::NOT_FOUND => {
-                return Err(Error::Store(format!("Product {id} not found")));
-            }
-            Some(_) => "product lookup",
-            None => "search",
-        };
-        let failed = |e| Error::Store(format!("Barbora {operation} failed: {e}"));
-        response
-            .error_for_status()
-            .map_err(failed)?
-            .json()
-            .await
-            .map_err(failed)
-    }
-
-    pub async fn search(&self, q: &str, limit: usize) -> Result<Vec<Product>, Error> {
-        if !(1..=60).contains(&limit) {
-            return Err(Error::Invalid("Choose 1–60 results".into()));
-        }
+    pub fn search(&self, q: &str, limit: usize) -> Result<Vec<Value>, Error> {
+        within(limit, MAX_RESULTS, "results")?;
         let q = q.trim();
         if q.is_empty() || q.chars().count() > 160 {
-            return Err(Error::Invalid("Enter a query of 1–160 characters".into()));
+            return Err(fail("Enter a query of 1–160 characters"));
         }
-        let data = self
-            .catalog_get(
-                "search/constructor/search",
-                &[
-                    ("SearchText", q),
-                    ("Offset", "0"),
-                    ("Limit", &limit.to_string()),
-                ],
-            )
-            .await?;
-        let mut products = parse_search(self.site, &data)?;
+        let path = format!(
+            "search/constructor/search?SearchText={}&Offset=0&Limit={limit}",
+            encode(q)
+        );
+        let mut products = parse_search(&json(self.api("GET", &path, None)?)?)?;
         products.truncate(limit);
         Ok(products)
     }
 
-    pub async fn product(&self, id: &str) -> Result<Product, Error> {
-        if !valid_id(id) {
-            return Err(Error::Invalid(
-                "Expected an 18-digit product ID, including leading zeroes".into(),
-            ));
+    /// One product with its storefront link, which search leaves out to
+    /// keep results short.
+    pub fn product(&self, id: &str) -> Result<Value, Error> {
+        let reply = self.api("GET", &format!("product/{}", product_id(id)?), None)?;
+        if reply.status == 404 {
+            return Err(fail(format!("Product {id} not found")));
         }
-        let product = self.catalog_get(&format!("product/{id}"), &[]).await?;
-        storefront_product(self.site, product)
-            .filter(|product| product.id == id)
-            .ok_or_else(|| Error::Store(format!("Unexpected Barbora response for product {id}")))
+        let row = json(reply)?;
+        let mut found = product(&row)
+            .filter(|product| product["id"] == id)
+            .ok_or_else(|| fail(format!("Unexpected Barbora response for product {id}")))?;
+        found["url"] = json!(link(self.site, &row));
+        Ok(found)
     }
 }
 
