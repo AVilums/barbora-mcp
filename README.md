@@ -1,7 +1,7 @@
 # barbora-mcp
 
 Plan meals, compare unit prices and save baskets on Barbora in [Latvia](https://barbora.lv), [Estonia](https://barbora.ee) and [Lithuania](https://barbora.lt).
-Unofficial, for perosnal use. Rust server runs MCP over local stdio or Streamable HTTP.
+Unofficial, for personal use. Rust server runs MCP over local stdio or Streamable HTTP.
 You review the basket and check out on Barbora.
 
 Inspired by: [barbora-ee-mcp](https://github.com/cergfix/barbora-ee-mcp). 
@@ -43,7 +43,7 @@ from any directory. Environment variables take precedence over file values.
 
 | Tool | What it does | Account |
 | --- | --- | --- |
-| `search_products` | Search by `q` or `query`, with optional `limit` up to 60 | No |
+| `search_products` | Search by `q`, with optional `limit` up to 60 | No |
 | `get_product` | Look up one 18-digit product `id` | No |
 | `add_to_cart` | Set a final quantity by `id` or send up to 30 distinct `items` | Yes |
 | `save_cart` | Save the current basket under a new `name` | Yes |
@@ -64,6 +64,8 @@ Use the product’s order unit, minimum and step for weighted items.
   `unconfirmed` and `outOfStock` after a batch. Earlier changes can persist if a later item fails.
   If Barbora adjusts a quantity, `verified` is false and the error includes
   `requestedQuantity` and `actualQuantity` in the product’s order unit.
+- Replies are compact JSON: empty fields are left out, `status` appears only
+  for unavailable products, and search results omit links (`get_product` has them).
 - With credentials configured, search and product lookups use your cart’s store.
   Without credentials, they use the public store. Check the cart for final prices.
 
@@ -93,17 +95,24 @@ and bearer authentication. Set `BARBORA_PUBLIC_HOST` to the proxy hostname.
 
 ## Development
 
+The server is a small blocking Rust program with four dependencies: `rustls`
+and `webpki-roots` for TLS, `serde_json`, and `subtle` for the access key
+check. MCP and HTTP/1.1 are implemented directly.
+
 - `src/barbora/` handles catalogue, cart, order and session requests.
-- `src/transport/` serves the MCP tools over stdio and HTTP.
+- `src/mcp/` defines the tools and answers MCP over stdio and Streamable HTTP.
+- `src/http/` is a small HTTP/1.1 client and server.
 - `src/config.rs` reads environment settings and validates server startup.
 - `tests/` holds tests and fixtures.
-
 
 ```sh
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
+
+Release archives and the Docker image use `cargo build --profile dist`,
+which trades build time for a smaller binary.
 
 Tests run offline with fixtures and a loopback mock. Barbora's storefront
 can change independently. Check read-only tools before testing real writes.
