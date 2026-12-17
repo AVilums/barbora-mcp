@@ -22,8 +22,8 @@ fn keeps_connections_open_and_limits_requests() {
     assert_eq!(reply.matches("HTTP/1.1 200 ").count(), 2, "{reply}");
     assert!(reply.contains("{\"echo\":2}") && reply.ends_with("{\"echo\":0}"));
 
-    let chunked = "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n";
-    assert!(exchange(chunked).starts_with("HTTP/1.1 411"));
+    let chunked = "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n2\r\nhi\r\n0\r\n\r\n";
+    assert!(exchange(chunked).ends_with(r#"{"echo":2}"#));
     let large = "POST / HTTP/1.1\r\nContent-Length: 99999999\r\n\r\n";
     assert!(exchange(large).starts_with("HTTP/1.1 413"));
     assert!(exchange("nonsense\r\n\r\n").starts_with("HTTP/1.1 400"));
@@ -40,4 +40,34 @@ fn keeps_connections_open_and_limits_requests() {
     }
     let huge = format!("GET / HTTP/1.1\r\nX: {}\r\n\r\n", "a".repeat(20_000));
     assert!(exchange(&huge).starts_with("HTTP/1.1 431"));
+}
+
+#[test]
+fn decodes_chunks_without_consuming_the_next_request() {
+    let mut head = Head {
+        start: String::new(),
+        headers: vec![("Transfer-Encoding".into(), "Chunked".into())],
+    };
+    let mut input = &b"2;ext=x\r\nhi\r\n1\r\n!\r\n0\r\nX-End: yes\r\n\r\nGET"[..];
+    assert_eq!(request_body(&mut input, &head).unwrap(), b"hi!");
+    assert_eq!(input, b"GET");
+    for bad in [
+        "+2\r\nhi\r\n0\r\n\r\n",
+        "1\r\naX\r\n0\r\n\r\n",
+        "0\n\n",
+        "1\r\n",
+    ] {
+        assert!(request_body(&mut bad.as_bytes(), &head).is_err());
+    }
+    assert_eq!(
+        request_body(&mut &b"100001\r\n"[..], &head)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::FileTooLarge
+    );
+    for extra in ["Content-Length", "Transfer-Encoding"] {
+        head.headers.push((extra.into(), "0".into()));
+        assert!(request_body(&mut &b"0\r\n\r\n"[..], &head).is_err());
+        head.headers.pop();
+    }
 }

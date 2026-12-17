@@ -199,8 +199,17 @@ pub(super) fn call(barbora: &Barbora, params: &Value) -> Result<Value, (i64, Str
         .iter()
         .find(|tool| tool.name == name)
         .ok_or_else(|| (INVALID_PARAMS, format!("Unknown tool: {name}")))?;
-    let args = &params["arguments"];
-    if !args.is_null() && !args.is_object() {
+    // Older clients send the original query alias. Keep one canonical schema.
+    let mut args = params["arguments"].clone();
+    if name == "search_products"
+        && let Some(map) = args.as_object_mut()
+        && !map.contains_key("q")
+        && let Some(query) = map.remove("query")
+    {
+        map.insert("q".into(), query);
+    }
+    let args = &args;
+    if params.get("arguments").is_some() && !args.is_object() {
         return Err((INVALID_PARAMS, "Tool arguments must be an object".into()));
     }
     let known = (tool.properties)();

@@ -42,12 +42,28 @@ fn server_info() -> Value {
 
 /// Answers one JSON-RPC message. Notifications and client responses get no reply.
 fn handle(barbora: &Barbora, message: &Value) -> Option<Value> {
-    let id = message.get("id")?;
+    let invalid = || Some(error(&Value::Null, INVALID_REQUEST, "Invalid request"));
+    if message["jsonrpc"] != "2.0" {
+        return invalid();
+    }
+    let Some(id) = message.get("id") else {
+        return if message["method"].is_string() {
+            None
+        } else {
+            invalid()
+        };
+    };
+    if !(id.is_string() || id.is_i64() || id.is_u64()) {
+        return invalid();
+    }
     let Some(method) = message["method"].as_str() else {
         let is_response = message.get("result").is_some() || message.get("error").is_some();
         return (!is_response).then(|| error(id, INVALID_REQUEST, "Invalid request"));
     };
     let params = &message["params"];
+    if message.get("params").is_some() && !params.is_object() {
+        return Some(error(id, INVALID_PARAMS, "Expected an object for params"));
+    }
     // Clients without a handshake name their revision in each request.
     let revision = params["_meta"]["io.modelcontextprotocol/protocolVersion"].as_str();
     if let Some(revision) = revision.filter(|v| !VERSIONS.contains(v)) {
@@ -126,22 +142,32 @@ pub fn respond(barbora: &Barbora, bytes: &[u8]) -> Option<String> {
     Some(reply.to_string())
 }
 
-/// Serves MCP over stdin and stdout, one message per line. Each request runs
-/// on its own thread, so a slow tool call does not hold up the rest.
+/// Bound concurrent work and apply backpressure when every worker is busy.
 pub fn serve_stdio(barbora: &Barbora) -> io::Result<()> {
+    use std::sync::{Mutex, mpsc};
+    const WORKERS: usize = 8;
+    let (send, rx) = mpsc::sync_channel::<Vec<u8>>(WORKERS);
+    let receive = Mutex::new(rx);
     std::thread::scope(|scope| {
-        for line in io::stdin().lock().split(b'\n') {
-            let line = line?;
-            if line.trim_ascii().is_empty() {
-                continue;
-            }
-            scope.spawn(move || {
-                if let Some(reply) = respond(barbora, &line) {
-                    let mut out = io::stdout().lock();
-                    // A closed stdout means the client left; nothing to report to.
-                    let _ = writeln!(out, "{reply}").and_then(|()| out.flush());
+        for _ in 0..WORKERS {
+            scope.spawn(|| {
+                loop {
+                    let next = receive.lock().unwrap().recv();
+                    let Ok(line) = next else { break };
+                    if let Some(reply) = respond(barbora, &line) {
+                        let mut out = io::stdout().lock();
+                        let _ = writeln!(out, "{reply}").and_then(|()| out.flush());
+                    }
                 }
             });
+        }
+        // Drop the sender before the scope joins the workers, including on read errors.
+        let sender = send;
+        for line in io::stdin().lock().split(b'\n') {
+            let line = line?;
+            if !line.trim_ascii().is_empty() {
+                sender.send(line).map_err(|_| io::ErrorKind::BrokenPipe)?;
+            }
         }
         Ok(())
     })

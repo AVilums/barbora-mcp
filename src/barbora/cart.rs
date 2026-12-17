@@ -67,8 +67,8 @@ impl Cart {
         let json = json!({
             "items": items,
             "total": prices["totalPrice"].as_f64().ok_or_else(unknown)?,
-            "packagingFee": prices["packagingFee"].as_f64(),
-            "deliveryFee": prices["deliveryFee"].as_f64(),
+            "packaging_fee": prices["packagingFee"].as_f64(),
+            "delivery_fee": prices["deliveryFee"].as_f64(),
         });
         Ok(Self { lines, json })
     }

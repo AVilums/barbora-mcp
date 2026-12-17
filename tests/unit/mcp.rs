@@ -127,5 +127,40 @@ fn handles_notifications_and_bad_messages() {
     let batch: Value = serde_json::from_str(&respond(&barbora, b"[]").unwrap()).unwrap();
     assert_eq!(batch["error"]["code"], -32600);
     assert_eq!(ask("resources/list", json!({}))["error"]["code"], -32601);
-    assert_eq!(ask("ping", json!(null))["result"], json!({}));
+    assert_eq!(ask("ping", json!({}))["result"], json!({}));
+}
+
+#[test]
+fn rejects_malformed_messages_before_dispatch() {
+    for mut request in [
+        json!({"id":1}),
+        json!({"jsonrpc":"1.0","id":1}),
+        json!({"jsonrpc":"2.0","id":null}),
+        json!({"jsonrpc":"2.0","id":[]}),
+        json!({"jsonrpc":"2.0","id":1.5}),
+    ] {
+        request["method"] = json!("tools/call");
+        request["params"] = json!({"name":"empty_cart"});
+        assert_eq!(
+            handle(&offline(), &request).unwrap()["error"]["code"],
+            -32600
+        );
+    }
+    assert_eq!(
+        ask("tools/call", json!({"name":"empty_cart","arguments":null}))["error"]["code"],
+        -32602
+    );
+}
+
+#[test]
+fn accepts_legacy_query_and_rejects_ambiguous_search() {
+    assert_eq!(
+        tool("search_products", json!({"query":" "})),
+        tool("search_products", json!({"q":" "}))
+    );
+    assert!(
+        tool("search_products", json!({"query":"milk","q":"milk"}))
+            .1
+            .contains("Unknown argument")
+    );
 }

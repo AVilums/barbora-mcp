@@ -8,6 +8,7 @@ fn fixture() -> Value {
 fn keeps_agent_fields_and_links_safe_slugs() {
     let row = fixture()["inventories"][0].clone();
     let product = parse_search(&fixture()).unwrap().pop().unwrap();
+    assert_eq!(product["shopCode"], "R600");
     assert_eq!(product["promotion"]["loyaltyCardRequired"], true);
     assert_eq!(product["comparativeUnit"]["type"], "l");
     assert!(product.get("url").is_none());

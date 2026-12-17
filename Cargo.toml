@@ -6,6 +6,7 @@ license = "MIT"
 description = "Barbora grocery search, cart and order tools for MCP clients in Latvia, Estonia and Lithuania"
 
 [dependencies]
+httpdate = "1"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde_json = "1"
 subtle = "2"

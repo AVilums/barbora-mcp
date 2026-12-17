@@ -159,24 +159,37 @@ fn read_request(reader: &mut BufReader<Conn>) -> io::Result<Incoming> {
         return Ok(Incoming::Refused(400));
     };
     let (method, target) = (method.to_string(), target.to_string());
-    // Chunked uploads are not needed by MCP clients, and refusing them keeps
-    // one way to frame a request.
-    if head.header("transfer-encoding").is_some() {
-        return Ok(Incoming::Refused(411));
-    }
-    let mut body = Vec::new();
-    let read = head
-        .content_length()
-        .and_then(|length| read_body(reader, &mut body, length.unwrap_or(0), MAX_BODY));
-    if let Err(error) = read {
-        return refuse(error, 413);
-    }
+    let body = match request_body(reader, &head) {
+        Ok(body) => body,
+        Err(error) => return refuse(error, 413),
+    };
     Ok(Incoming::Request(Request {
         method,
         target,
         head,
         body,
     }))
+}
+
+fn request_body(reader: &mut impl io::BufRead, head: &Head) -> io::Result<Vec<u8>> {
+    let mut encodings = head.values("transfer-encoding");
+    if let Some(encoding) = encodings.next() {
+        if head.header("content-length").is_some()
+            || encodings.next().is_some()
+            || !encoding.eq_ignore_ascii_case("chunked")
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        return super::read_chunked(reader, MAX_BODY);
+    }
+    let mut body = Vec::new();
+    read_body(
+        reader,
+        &mut body,
+        head.content_length()?.unwrap_or(0),
+        MAX_BODY,
+    )?;
+    Ok(body)
 }
 
 fn write_response(stream: &mut Conn, response: &Response, keep_alive: bool) -> io::Result<()> {

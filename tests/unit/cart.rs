@@ -13,10 +13,12 @@ fn validates_weight_steps_without_rounding_up() {
 #[test]
 fn reads_grouped_cart_and_rejects_missing_totals() {
     let line = json!({"id":"1","title":"Milk","quantity":1,"status":"active"});
-    let data = json!({"items":[{"items":[line]}],"summary":{"prices":{"totalPrice":2.5}}});
+    let data = json!({"items":[{"items":[line]}],"summary":{"prices":{"totalPrice":2.5,"packagingFee":0.2,"deliveryFee":1.0}}});
     let cart = Cart::parse(&data).unwrap();
     assert_eq!(cart.lines.len(), 1);
     assert_eq!(cart.json["total"], 2.5);
+    assert_eq!(cart.json["packaging_fee"], 0.2);
+    assert_eq!(cart.json["delivery_fee"], 1.0);
     assert_eq!(cart.json["items"][0]["title"], "Milk");
     assert!(Cart::parse(&json!({"items":[]})).is_err());
 }

@@ -147,7 +147,7 @@ fn read_head(reader: &mut BufReader<Conn>, limit: u64) -> io::Result<Option<Head
 
 /// Appends `size` body bytes, keeping the whole body within `limit`.
 fn read_body(
-    reader: &mut BufReader<Conn>,
+    reader: &mut impl Read,
     body: &mut Vec<u8>,
     size: usize,
     limit: usize,
@@ -158,4 +158,36 @@ fn read_body(
     let start = body.len();
     body.resize(start + size, 0);
     reader.read_exact(&mut body[start..])
+}
+
+/// Limit framing overhead independently of the decoded body.
+fn read_chunked(reader: &mut impl BufRead, limit: usize) -> io::Result<Vec<u8>> {
+    let mut budget = 64 * 1024u64;
+    let mut line = Vec::new();
+    let mut read_line = |input: &mut dyn BufRead| -> io::Result<Vec<u8>> {
+        line.clear();
+        let n = input.take(budget.min(1024)).read_until(b'\n', &mut line)?;
+        budget -= n as u64;
+        line.strip_suffix(b"\r\n")
+            .map(|s| s.to_vec())
+            .ok_or(io::ErrorKind::InvalidData.into())
+    };
+    let mut body = Vec::new();
+    loop {
+        let header = read_line(reader)?;
+        let digits = header.split(|b| *b == b';').next().unwrap_or_default();
+        if digits.is_empty() || !digits.iter().all(u8::is_ascii_hexdigit) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let size = usize::from_str_radix(std::str::from_utf8(digits).unwrap(), 16)
+            .map_err(|_| io::ErrorKind::FileTooLarge)?;
+        if size == 0 {
+            while !read_line(reader)?.is_empty() {} // Discard trailers.
+            return Ok(body);
+        }
+        read_body(reader, &mut body, size, limit)?;
+        if !read_line(reader)?.is_empty() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+    }
 }

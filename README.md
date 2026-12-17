@@ -43,7 +43,7 @@ from any directory. Environment variables take precedence over file values.
 
 | Tool | What it does | Account |
 | --- | --- | --- |
-| `search_products` | Search by `q`, with optional `limit` up to 60 | No |
+| `search_products` | Search by `q` (also accepts `query`), with optional `limit` up to 60 | No |
 | `get_product` | Look up one 18-digit product `id` | No |
 | `add_to_cart` | Set a final quantity by `id` or send up to 30 distinct `items` | Yes |
 | `save_cart` | Save the current basket under a new `name` | Yes |
@@ -95,9 +95,9 @@ and bearer authentication. Set `BARBORA_PUBLIC_HOST` to the proxy hostname.
 
 ## Development
 
-The server is a small blocking Rust program with four dependencies: `rustls`
-and `webpki-roots` for TLS, `serde_json`, and `subtle` for the access key
-check. MCP and HTTP/1.1 are implemented directly.
+The server uses eight workers for stdio and accepts up to 64 HTTP connections.
+It implements MCP and HTTP/1.1 directly. It uses `rustls` and `webpki-roots` for TLS,
+`httpdate` for cookie expiration, `serde_json` for JSON, and `subtle` for access key checks.
 
 - `src/barbora/` handles catalogue, cart, order and session requests.
 - `src/mcp/` defines the tools and answers MCP over stdio and Streamable HTTP.

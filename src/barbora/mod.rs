@@ -115,10 +115,11 @@ impl Barbora {
         let Some(account) = &self.account else {
             return send(None);
         };
-        let (mut generation, cookie) = self.signed_in(account, None)?;
+        let cookie_path = format!("{API}/{}", path.split('?').next().unwrap_or_default());
+        let (mut generation, cookie) = self.signed_in(account, None, &cookie_path)?;
         let mut reply = send(Some(&cookie))?;
         if matches!(reply.status, 401 | 403) {
-            let (renewed, cookie) = self.signed_in(account, Some(generation))?;
+            let (renewed, cookie) = self.signed_in(account, Some(generation), &cookie_path)?;
             generation = renewed;
             reply = send(Some(&cookie))?;
         }
@@ -126,7 +127,7 @@ impl Barbora {
             401 | 403 => Err(Error::Auth),
             429 => Err(fail("Barbora rate limit reached. Try again later.")),
             _ => {
-                account.keep_cookies(generation, &reply.cookies);
+                account.keep_cookies(generation, &cookie_path, &reply.cookies);
                 Ok(reply)
             }
         }

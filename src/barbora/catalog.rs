@@ -13,6 +13,7 @@ fn product(row: &Value) -> Option<Value> {
     let promotion = &row["promotion"];
     Some(json!({
         "id": id,
+        "shopCode": row["shopCode"].as_str(),
         "title": row["title"].as_str()?,
         "price": row["price"].as_f64()?,
         "comparativeUnit": match (unit_price["price"].as_f64(), unit_price["type"].as_str()) {

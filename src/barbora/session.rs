@@ -3,6 +3,7 @@
 use super::{Barbora, Error, fail};
 use serde_json::json;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, SystemTime};
 
 pub struct Credentials {
     pub email: String,
@@ -14,31 +15,81 @@ pub struct Credentials {
 #[derive(Default)]
 struct Jar {
     generation: u64,
-    cookies: Vec<(String, String)>,
+    cookies: Vec<Cookie>,
+}
+
+struct Cookie {
+    name: String,
+    value: String,
+    path: String,
+    expires: Option<SystemTime>,
+}
+
+impl Cookie {
+    fn matches(&self, path: &str) -> bool {
+        path.strip_prefix(&self.path).is_some_and(|tail| {
+            tail.is_empty() || self.path.ends_with('/') || tail.starts_with('/')
+        })
+    }
 }
 
 impl Jar {
-    fn header(&self) -> String {
-        let pairs: Vec<_> = self
-            .cookies
-            .iter()
-            .map(|(k, v)| format!("{k}={v}"))
-            .collect();
-        pairs.join("; ")
+    fn header(&mut self, path: &str) -> Option<String> {
+        let now = SystemTime::now();
+        self.cookies.retain(|c| c.expires.is_none_or(|t| t > now));
+        let mut matched: Vec<_> = self.cookies.iter().filter(|c| c.matches(path)).collect();
+        if !matched.iter().any(|c| c.name == ".BRBAUTH") {
+            return None;
+        }
+        matched.sort_by_key(|c| std::cmp::Reverse(c.path.len()));
+        Some(
+            matched
+                .iter()
+                .map(|c| format!("{}={}", c.name, c.value))
+                .collect::<Vec<_>>()
+                .join("; "),
+        )
     }
 
-    fn store(&mut self, set_cookies: &[String]) {
+    fn store(&mut self, path: &str, set_cookies: &[String]) {
+        let default_path = path
+            .rsplit_once('/')
+            .map(|(dir, _)| dir)
+            .filter(|dir| !dir.is_empty())
+            .unwrap_or("/");
+        let now = SystemTime::now();
         for line in set_cookies {
             let mut parts = line.split(';');
             let Some((name, value)) = parts.next().and_then(|pair| pair.split_once('=')) else {
                 continue;
             };
             let (name, value) = (name.trim(), value.trim());
-            let expired =
-                value.is_empty() || parts.any(|attr| attr.trim().eq_ignore_ascii_case("max-age=0"));
-            self.cookies.retain(|(existing, _)| existing != name);
-            if !expired {
-                self.cookies.push((name.into(), value.into()));
+            let mut scope = default_path;
+            let mut expires = None;
+            let mut age = None;
+            for attr in parts {
+                let Some((key, raw)) = attr.split_once('=') else {
+                    continue;
+                };
+                let raw = raw.trim();
+                match key.trim().to_ascii_lowercase().as_str() {
+                    "path" if raw.starts_with('/') => scope = raw,
+                    "max-age" => age = raw.parse::<i64>().ok(),
+                    "expires" => expires = httpdate::parse_http_date(raw).ok(),
+                    _ => {}
+                }
+            }
+            if let Some(seconds) = age {
+                expires = now.checked_add(Duration::from_secs(seconds.max(0) as u64));
+            }
+            self.cookies.retain(|c| c.name != name || c.path != scope);
+            if !value.is_empty() && expires.is_none_or(|t| t > now) {
+                self.cookies.push(Cookie {
+                    name: name.into(),
+                    value: value.into(),
+                    path: scope.into(),
+                    expires,
+                });
             }
         }
     }
@@ -69,17 +120,17 @@ impl Account {
     }
 
     /// Keeps cookies a reply set, unless the session was renewed meanwhile.
-    pub(super) fn keep_cookies(&self, generation: u64, set_cookies: &[String]) {
+    pub(super) fn keep_cookies(&self, generation: u64, path: &str, set_cookies: &[String]) {
         let mut jar = lock(&self.jar);
         if jar.generation == generation {
-            jar.store(set_cookies);
+            jar.store(path, set_cookies);
         }
     }
 
     #[cfg(test)]
     pub(super) fn sign_in_as(&self, cookie: &str) {
         let mut jar = lock(&self.jar);
-        jar.cookies = vec![(".BRBAUTH".into(), cookie.into())];
+        jar.store("/", &[format!(".BRBAUTH={cookie}; Path=/")]);
         jar.generation += 1;
     }
 }
@@ -91,10 +142,13 @@ impl Barbora {
         &self,
         account: &Account,
         expired: Option<u64>,
+        path: &str,
     ) -> Result<(u64, String), Error> {
         let mut jar = lock(&account.jar);
-        if !jar.cookies.is_empty() && expired != Some(jar.generation) {
-            return Ok((jar.generation, jar.header()));
+        if expired != Some(jar.generation)
+            && let Some(header) = jar.header(path)
+        {
+            return Ok((jar.generation, header));
         }
         jar.cookies.clear();
         let payload = json!({
@@ -106,16 +160,17 @@ impl Barbora {
             .send("POST", "auth/login", "login", None, Some(&payload))
             .map_err(|_| fail("Cannot reach Barbora login"))?;
         let mut fresh = Jar::default();
-        fresh.store(&reply.cookies);
+        fresh.store(&format!("{}/auth/login", super::API), &reply.cookies);
         match reply.status {
             429 => return Err(fail("Login rate limited. Try later.")),
             500..=599 => return Err(fail("Barbora login unavailable")),
-            200..=299 if fresh.cookies.iter().any(|(name, _)| name == ".BRBAUTH") => {}
+            200..=299 => {}
             _ => return Err(Error::Auth),
         }
+        let header = fresh.header(path).ok_or(Error::Auth)?;
         jar.cookies = fresh.cookies;
         jar.generation += 1;
-        Ok((jar.generation, jar.header()))
+        Ok((jar.generation, header))
     }
 }
 

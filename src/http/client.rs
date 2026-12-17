@@ -5,7 +5,7 @@ use rustls::{ClientConfig, ClientConnection, RootCertStore, pki_types::ServerNam
 use serde_json::Value;
 use std::{
     fmt::Write as _,
-    io::{self, BufRead, BufReader, Read, Write},
+    io::{self, BufReader, Read, Write},
     net::{TcpStream, ToSocketAddrs},
     sync::{Arc, Mutex, PoisonError},
     time::{Duration, Instant},
@@ -226,17 +226,7 @@ fn read_framed(
         return Ok((body, true));
     }
     if head.has_token("transfer-encoding", "chunked") {
-        loop {
-            let size = chunk_size(conn)?;
-            if size == 0 {
-                while !read_chunk_line(conn)?.is_empty() {} // trailers
-                return Ok((body, true));
-            }
-            read_body(conn, &mut body, size, MAX_BODY)?;
-            if !read_chunk_line(conn)?.is_empty() {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
-        }
+        return Ok((super::read_chunked(conn, MAX_BODY)?, true));
     }
     if let Some(length) = head.content_length()? {
         read_body(conn, &mut body, length, MAX_BODY)?;
@@ -247,24 +237,6 @@ fn read_framed(
         return Err(io::ErrorKind::FileTooLarge.into());
     }
     Ok((body, false))
-}
-
-fn read_chunk_line(conn: &mut BufReader<Conn>) -> io::Result<String> {
-    let mut line = Vec::new();
-    conn.by_ref().take(1024).read_until(b'\n', &mut line)?;
-    match line.strip_suffix(b"\r\n") {
-        Some(line) => {
-            String::from_utf8(line.to_vec()).map_err(|_| io::ErrorKind::InvalidData.into())
-        }
-        None => Err(io::ErrorKind::InvalidData.into()),
-    }
-}
-
-/// A chunk's size line, such as `1a` or `1a;name=value`.
-fn chunk_size(conn: &mut BufReader<Conn>) -> io::Result<usize> {
-    let line = read_chunk_line(conn)?;
-    let size = line.split(';').next().unwrap_or_default().trim();
-    usize::from_str_radix(size, 16).map_err(|_| io::ErrorKind::InvalidData.into())
 }
 
 #[cfg(test)]
