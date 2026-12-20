@@ -95,6 +95,24 @@ To connect from a remote client, deploy behind HTTPS and route the same
 `/mcp` endpoint to the container. Use a client that supports Streamable HTTP
 and bearer authentication. Set `BARBORA_PUBLIC_HOST` to the proxy hostname.
 
+## Benchmarks
+
+My TMBBS. Sample size of one machine, two grocery servers, multiple fresh runs.
+
+| | barbora-mcp | [barbora-ee-mcp](https://github.com/cergfix/barbora-ee-mcp/tree/7003527) |
+| --- | ---: | ---: |
+| Launch to first `tools/list` reply | ~0.8 ms | ~490 ms |
+| Memory at that point (RSS) | ~3 MiB | ~166 MiB |
+| First live search (`piim`) | 163 ms | 406 ms |
+| Next 10 searches, median per reply | 136 ms | 265 ms |
+| Total time waiting for those 10 replies | 1.67 s | 2.51 s |
+| Median reply text (UTF-8) | 4.35 kB | 1.72 kB |
+| `add_to_cart` calls for 20 distinct products | 1 | 20 |
+| Browser needed for login | No | Yes |
+
+Ours answered faster on this run, but sent about 2.5× as much text.
+We return JSON with extra product details. Theirs returns a short list.
+
 ## Development
 
 The server uses eight workers for stdio and accepts up to 64 HTTP connections.
