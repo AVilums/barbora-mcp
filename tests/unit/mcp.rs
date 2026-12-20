@@ -77,6 +77,50 @@ fn lists_strict_schemas_for_every_tool() {
 }
 
 #[test]
+fn lists_explicit_hints_for_every_tool() {
+    let reply = ask("tools/list", json!({}));
+    let tools = reply["result"]["tools"].as_array().unwrap();
+    let expected = [
+        ("search_products", true, false, true),
+        ("get_product", true, false, true),
+        ("add_to_cart", false, true, true),
+        ("view_cart", true, false, true),
+        ("save_cart", false, false, false),
+        ("remove_from_cart", false, true, true),
+        ("empty_cart", false, true, true),
+        ("list_orders", true, false, true),
+        ("get_order", true, false, true),
+    ];
+    assert_eq!(tools.len(), expected.len());
+    for (name, read_only, destructive, idempotent) in expected {
+        let entry = tools.iter().find(|t| t["name"] == name).expect(name);
+        let hints = &entry["annotations"];
+        assert_eq!(hints["readOnlyHint"], read_only, "{name}");
+        assert_eq!(hints["destructiveHint"], destructive, "{name}");
+        assert_eq!(hints["idempotentHint"], idempotent, "{name}");
+        assert_eq!(hints["openWorldHint"], true, "{name}");
+    }
+}
+
+#[test]
+fn cart_writes_and_order_details_require_an_account() {
+    let id = "123456789012345678";
+    for (name, args) in [
+        ("add_to_cart", json!({"id": id, "quantity": 2})),
+        ("save_cart", json!({"name": "Groceries"})),
+        ("remove_from_cart", json!({"id": id})),
+        ("empty_cart", json!({})),
+        ("get_order", json!({"orderId": "order-1"})),
+    ] {
+        let (is_error, text) = tool(name, args);
+        assert!(
+            is_error && text.starts_with("Barbora account setup required"),
+            "{name}: {text}"
+        );
+    }
+}
+
+#[test]
 fn reports_tool_failures_to_the_model() {
     let (is_error, text) = tool("view_cart", json!({}));
     assert!(is_error && text.starts_with("Barbora account setup required"));

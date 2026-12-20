@@ -180,11 +180,12 @@ pub(super) fn list() -> Value {
                     "required": tool.required,
                     "additionalProperties": false
                 },
-                // Clients assume a tool that writes may destroy data unless told otherwise.
-                "annotations": match tool.effect {
-                    Effect::Read => json!({"readOnlyHint": true}),
-                    Effect::Set => json!({"idempotentHint": true}),
-                    Effect::Create => json!({"destructiveHint": false}),
+                "annotations": {
+                    "readOnlyHint": matches!(tool.effect, Effect::Read),
+                    // Setting a final quantity can reduce an existing cart line.
+                    "destructiveHint": matches!(tool.effect, Effect::Set),
+                    "idempotentHint": !matches!(tool.effect, Effect::Create),
+                    "openWorldHint": true
                 }
             })
         })
