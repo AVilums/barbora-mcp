@@ -8,6 +8,7 @@ You review the basket and check out on Barbora.
 
 Inspired by: [barbora-ee-mcp](https://github.com/cergfix/barbora-ee-mcp). 
 I started working on this before discovering it, then realised it kinda supported region overrides.
+
 This version prioritises performance, resource efficiency and maintainability. See the [benchmarks](#benchmarks).
 
 ## Local setup
@@ -103,20 +104,17 @@ My TMBBs. One machine, three grocery servers, 10 fresh reruns.
 | --- | ---: | ---: | ---: |
 | Launch to first `tools/list` reply | **~1 ms** | ~498 ms | ~175 ms |
 | Memory at that point (RSS) | **~3 MiB** | ~166 MiB | ~76 MiB |
-| Store searched | Barbora.ee | Barbora.ee | Selver.ee |
+| Store searched | Barbora.ee | Barbora.ee | Selver.ee** |
 | First live search (`piim`) | **132 ms** | 386 ms | 974 ms |
 | Next 10 searches, median per reply | **140 ms** | 223 ms | 722 ms |
 | Total time waiting for those 10 replies | **1.58 s** | 2.31 s | 7.31 s |
-| Median reply text (UTF-8) | 4.35 kB | **1.72 kB** | 15.00 kB |
+| Median reply text (UTF-8) | 4.35 kB | **1.72 kB**** | 15.00 kB |
 | `add_to_cart` calls for 20 distinct Barbora products | **1** | 20 | 1 + browser script |
 | Browser needed for Barbora login | **No** | Yes | Yes |
 
-Startup and memory are medians of 10 fresh starts over stdio. I searched the same
-11 Estonian terms while signed out, asking for up to 20 products each time.
+** `selver-mcp` couldn't read Barbora's search page for `piim` or `leib`, so I timed it on Selver.ee.
 
-**Different stores.** `selver-mcp` couldn't read Barbora's search page
-for `piim` or `leib`, so I timed it on Selver.ee. Live timings include the store
-and network.
+** Our median reply text  is larger due to more product data getting returned
 
 ## Development
 
