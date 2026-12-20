@@ -7,8 +7,8 @@ Unofficial, for personal use. Rust server runs MCP over local stdio or Streamabl
 You review the basket and check out on Barbora.
 
 Inspired by: [barbora-ee-mcp](https://github.com/cergfix/barbora-ee-mcp). 
-Started work on this before I found it, then I figured it is capable of overriding region. 
-Either way, this is my version made to be more efficient and optimal. See the [benchmarks](#benchmarks).
+I started working on this before discovering it, then realised it kinda supported region overrides.
+This version prioritises performance, resource efficiency and maintainability. See the [benchmarks](#benchmarks).
 
 ## Local setup
 
