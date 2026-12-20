@@ -1,5 +1,7 @@
 # barbora-mcp
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/avilums-barbora-mcp-ncp3uv?v=2895417a277024dd5459ddccb31d62c7)](https://m8ven.ai/mcp/avilums-barbora-mcp-ncp3uv?s=readme)
+
 Plan meals, compare unit prices and save baskets on Barbora in [Latvia](https://barbora.lv), [Estonia](https://barbora.ee) and [Lithuania](https://barbora.lt).
 Unofficial, for personal use. Rust server runs MCP over local stdio or Streamable HTTP.
 You review the basket and check out on Barbora.
