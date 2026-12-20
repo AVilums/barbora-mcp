@@ -8,7 +8,7 @@ You review the basket and check out on Barbora.
 
 Inspired by: [barbora-ee-mcp](https://github.com/cergfix/barbora-ee-mcp). 
 Started work on this before I found it, then I figured it is capable of overriding region. 
-This version starts faster, uses less memory and skips the browser. See the [benchmarks](#benchmarks).
+Either way, this is my version made to be more efficient and optimal. See the [benchmarks](#benchmarks).
 
 ## Local setup
 
@@ -97,29 +97,26 @@ and bearer authentication. Set `BARBORA_PUBLIC_HOST` to the proxy hostname.
 
 ## Benchmarks
 
-My “trust me bro” benchmarks. One machine, three grocery servers.
+My TMBBs. One machine, three grocery servers, 10 fresh reruns.
 
 | | barbora-mcp | [barbora-ee-mcp](https://github.com/cergfix/barbora-ee-mcp/tree/7003527) | [selver-mcp](https://github.com/martparve/selver-mcp/tree/18dc729) |
 | --- | ---: | ---: | ---: |
-| Launch to first `tools/list` reply | 1.2 ms | 494 ms | 171 ms |
-| Memory at that point (RSS) | 3.1 MiB | 166.3 MiB | 75.2 MiB |
+| Launch to first `tools/list` reply | **~1 ms** | ~498 ms | ~175 ms |
+| Memory at that point (RSS) | **~3 MiB** | ~166 MiB | ~76 MiB |
 | Store searched | Barbora.ee | Barbora.ee | Selver.ee |
-| First live search (`piim`) | 387 ms | 265 ms | 520 ms |
-| Subsequent searches, per reply | 134 ms | 158 ms | 285 ms |
-| Total time waiting for the next 10 replies | 1.46 s | 1.61 s | 2.92 s |
-| Subsequent reply text (UTF-8) | 4.35 kB | 1.72 kB | 15.00 kB |
-| `add_to_cart` calls for 20 distinct Barbora products | 1 | 20 | 1 + browser script |
-| Browser needed for Barbora login | No | Yes | Yes |
+| First live search (`piim`) | **132 ms** | 386 ms | 974 ms |
+| Next 10 searches, median per reply | **140 ms** | 223 ms | 722 ms |
+| Total time waiting for those 10 replies | **1.58 s** | 2.31 s | 7.31 s |
+| Median reply text (UTF-8) | 4.35 kB | **1.72 kB** | 15.00 kB |
+| `add_to_cart` calls for 20 distinct Barbora products | **1** | 20 | 1 + browser script |
+| Browser needed for Barbora login | **No** | Yes | Yes |
 
-Five fresh starts per server over stdio. Each time I searched the same 11 Estonian
-terms while signed out, asking for up to 20 products and rotating which server went first.
-Numbers are medians across the five runs, with per-reply time and size taken across
-all 50 follow-up searches per server.
+Startup and memory are medians of 10 fresh starts over stdio. I searched the same
+11 Estonian terms while signed out, asking for up to 20 products each time.
 
-`barbora-ee-mcp` answered the first search faster. Ours had a 24 ms edge on
-follow-ups. `selver-mcp` couldn't read Barbora's search page, so I timed it on
-Selver.ee. Live timings include the store and network. Cart calls are based on
-the tool schemas. No groceries were ordered.
+**Different stores.** `selver-mcp` couldn't read Barbora's search page
+for `piim` or `leib`, so I timed it on Selver.ee. Live timings include the store
+and network.
 
 ## Development
 
